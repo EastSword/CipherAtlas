@@ -1,0 +1,4 @@
+name = "rust"
+separator = "::"
+[grammars]
+rust = ["rs"]

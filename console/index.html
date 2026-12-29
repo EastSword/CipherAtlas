@@ -1,0 +1,262 @@
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1"
+  /><title>密图 · CipherAtlas | 密码资产台账</title
+  ><link rel="stylesheet" href="/style.css" />
+  <header>
+    <strong><i>◈</i> 密图 · CipherAtlas <small> / 密码资产台账</small></strong
+    ><span class="space"></span><span class="dot">●　仅本机</span
+    ><button id="accounts" class="dark">托管连接</button
+    ><button id="plans" class="dark">扫描计划</button
+    ><button id="add">＋ 批量导入</button>
+  </header>
+  <main>
+    <aside>
+      <div class="label" id="repoCount">项目</div>
+      <nav></nav>
+      <p class="hint">按 Git 提交保留历史扫描。人工复核只影响当前记录。</p>
+    </aside>
+    <section>
+      <div id="empty">导入 GitHub 或 GitLab 仓库，开始盘点。</div>
+      <div id="view" hidden>
+        <div class="row">
+          <h1 id="project"></h1>
+          <button id="timer" class="plain">定时扫描</button
+          ><button id="again" class="plain">重新扫描</button>
+        </div>
+        <div class="row meta">
+          <select id="version"></select
+          ><span id="state"></span>
+        </div>
+        <div class="tabs">
+          <button id="overview" class="chosen">资产清单</button
+          ><button id="changes">版本对比</button>
+        </div>
+        <div id="diff" hidden>
+          <div class="row baselines">
+            <label>基准版本<select id="before"></select></label><span>→</span
+            ><label>目标版本<select id="after"></select></label
+            ><button id="swap" class="plain">互换</button>
+          </div>
+          <p id="diffIntro" class="hint"></p>
+          <div id="diffBody" hidden>
+            <article id="dmetrics"></article>
+            <div class="row">
+              <h2>算法变化</h2>
+              <button id="exportDiff" class="plain">导出差异 ↓</button>
+            </div>
+            <div id="dsummary"></div>
+            <div class="row">
+              <h2>变化明细</h2>
+              <input
+                id="deltaPath"
+                type="search"
+                placeholder="搜索文件或调用"
+                aria-label="搜索变化文件或调用"
+              />
+              <select id="deltaType">
+                <option>全部变化</option>
+                <option>新增</option>
+                <option>减少</option></select
+              ><select id="deltaAlg"></select>
+            </div>
+            <div class="scroll">
+              <table>
+                <thead>
+                  <tr>
+                    <th>方向</th>
+                    <th>算法</th>
+                    <th>库与调用</th>
+                    <th>文件与行号 ↗</th>
+                  </tr>
+                </thead>
+                <tbody id="delta"></tbody>
+              </table>
+            </div>
+            <p class="hint">
+              按文件路径、库、符号、算法和操作逐组比较原始命中次数。仅行号移动不计增减。改名或算法替换会同时出现新增和减少。人工修订单独保存。
+            </p>
+          </div>
+        </div>
+        <div id="inventory">
+          <article id="metrics"></article>
+          <div class="row">
+            <h2>算法分布</h2>
+            <small>按命中记录计数 · 已剔除误报</small>
+          </div>
+          <div id="charts"></div>
+          <div class="row">
+            <h2>源码复核</h2>
+            <button id="download" class="plain">导出 JSON ↓</button>
+          </div>
+          <div class="row filters">
+            <input
+              type="search"
+              id="q"
+              placeholder="搜索文件、库或 API"
+            /><select id="alg"></select
+            ><select id="scope">
+              <option>全部路径</option>
+              <option>排除测试路径</option>
+              <option>仅测试路径</option></select
+            ><select id="status">
+              <option>全部状态</option>
+              <option>待复核</option>
+              <option>已确认</option>
+              <option>已修订</option>
+              <option>误报</option>
+            </select>
+          </div>
+          <div class="scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>算法 / 模式</th>
+                  <th>库与调用</th>
+                  <th>文件与行号 ↗</th>
+                  <th>复核状态</th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+          <div class="row bottom">
+            <span id="count"></span
+            ><button id="prev" class="plain">上一页</button
+            ><button id="next" class="plain">下一页</button>
+          </div>
+          <p class="hint">
+            统计来自源码静态分析。测试标签依据文件路径，未识别或未启用的代码需要另行确认。点击复核状态即可修改。
+          </p>
+        </div>
+      </div>
+    </section>
+  </main>
+  <dialog id="import">
+    <form id="new">
+      <h2>批量导入仓库</h2>
+      <div class="row">
+        <label class="grow">仓库连接<select name="account"></select></label
+        ><button id="manage" type="button" class="plain">管理连接</button>
+      </div>
+      <div id="picker" hidden>
+        <div class="row">
+          <input
+            class="grow"
+            type="search"
+            id="filterRepos"
+            placeholder="在已加载仓库中搜索"
+          /><button id="selectVisible" type="button" class="plain">
+            全选筛选结果
+          </button>
+        </div>
+        <div id="choices"></div>
+        <div class="row">
+          <small class="grow" id="checked"></small
+          ><button id="more" type="button" class="plain">加载下一页</button>
+        </div>
+      </div>
+      <label
+        >仓库 HTTPS 地址 · 每行一个，可在地址后空一格指定分支或标签<textarea
+          name="urls"
+          placeholder="https://github.com/pallets/werkzeug 3.1.9&#10;https://github.com/pallets/werkzeug main"
+        ></textarea>
+      </label>
+      <label id="temporary"
+        >临时令牌（选填，仅本次任务）<input
+          name="token"
+          type="password"
+          autocomplete="off"
+      /></label>
+      <label>扫描频率<select name="minutes"></select></label>
+      <p class="hint">
+        勾选仓库与粘贴地址将合并去重，每批最多 500
+        项。默认分支可留空。只导入有权访问的项目。
+      </p>
+      <div class="row">
+        <button class="plain cancel" type="button">取消</button
+        ><button id="submitBatch">加入扫描队列</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="connect">
+    <form id="auth">
+      <h2>托管连接</h2>
+      <p class="hint">
+        通过 API
+        验证身份，令牌仅保存在本机系统钥匙串。可重新提交同一账号的令牌来更新连接。
+      </p>
+      <div id="linked"></div>
+      <label>托管平台<select name="host"></select></label>
+      <label
+        >个人访问令牌<input
+          name="token"
+          type="password"
+          required
+          autocomplete="off"
+      /></label>
+      <p id="scopeHelp" class="hint"></p>
+      <button type="button" class="plain" id="gh">
+        使用本机 GitHub CLI 登录
+      </button>
+      <div class="row">
+        <button class="plain cancel" type="button">关闭</button
+        ><button>验证并保存</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="schedule">
+    <form id="plan">
+      <h2>定时扫描</h2>
+      <p id="planRepo"></p>
+      <label>仓库连接<select name="account"></select></label>
+      <label>扫描频率<select name="minutes"></select></label>
+      <p class="hint">
+        服务运行时生效，重启后补扫一次逾期任务。执行时会下载仓库并保留源码。
+      </p>
+      <div class="row">
+        <button class="plain cancel" type="button">取消</button
+        ><button>保存计划</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="queue">
+    <h2>扫描计划</h2>
+    <div id="scheduled"></div>
+    <h2>最近任务</h2>
+    <div id="recent"></div>
+    <div class="row"><button class="plain cancel">关闭</button></div>
+  </dialog>
+  <dialog id="review">
+    <form id="edit">
+      <h2>复核算法判断</h2>
+      <p id="original"></p>
+      <pre id="source"></pre>
+      <label>算法或模式<input name="alg" required maxlength="100" /></label
+      ><label
+        >状态<select name="status">
+          <option>已确认</option>
+          <option>已修订</option>
+          <option>误报</option>
+          <option>待复核</option>
+        </select></label
+      ><label
+        >判断依据<textarea
+          name="note"
+          required
+          maxlength="500"
+          placeholder="说明依据，不要填写密钥或令牌"
+        ></textarea>
+      </label>
+      <div class="row">
+        <button class="plain cancel" type="button">取消</button
+        ><button>保存复核</button>
+      </div>
+      <div id="history"></div>
+    </form>
+  </dialog>
+  <script src="/app.js"></script>
+  <script src="/platform.js"></script>
+</html>

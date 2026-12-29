@@ -1,0 +1,63 @@
+{
+    "library": "sha2",
+    "version": 3,
+    "modules": {
+        "sha2": {
+            "version": "0.11.0",
+            "symbols": {
+                "Sha224::new": {
+                    "algorithm": "SHA-224",
+                    "primitive": "hash"
+                },
+                "Sha224::digest": {
+                    "algorithm": "SHA-224",
+                    "primitive": "hash",
+                    "operation": "hash"
+                },
+                "Sha224::default": {
+                    "algorithm": "SHA-224",
+                    "primitive": "hash"
+                },
+                "Sha256::new": {
+                    "algorithm": "SHA-256",
+                    "primitive": "hash"
+                },
+                "Sha256::digest": {
+                    "algorithm": "SHA-256",
+                    "primitive": "hash",
+                    "operation": "hash"
+                },
+                "Sha256::default": {
+                    "algorithm": "SHA-256",
+                    "primitive": "hash"
+                },
+                "Sha384::new": {
+                    "algorithm": "SHA-384",
+                    "primitive": "hash"
+                },
+                "Sha384::digest": {
+                    "algorithm": "SHA-384",
+                    "primitive": "hash",
+                    "operation": "hash"
+                },
+                "Sha384::default": {
+                    "algorithm": "SHA-384",
+                    "primitive": "hash"
+                },
+                "Sha512::new": {
+                    "algorithm": "SHA-512",
+                    "primitive": "hash"
+                },
+                "Sha512::digest": {
+                    "algorithm": "SHA-512",
+                    "primitive": "hash",
+                    "operation": "hash"
+                },
+                "Sha512::default": {
+                    "algorithm": "SHA-512",
+                    "primitive": "hash"
+                }
+            }
+        }
+    }
+}

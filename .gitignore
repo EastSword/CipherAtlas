@@ -1,0 +1,17 @@
+.venv/
+__pycache__/
+*.pyc
+*.sqlite*
+*.log
+.env*
+.pytest_cache/
+.ruff_cache/
+/data/
+.DS_Store
+dist/
+.tmp/
+
+# Local experiments and scan exports. Only the public demo is published.
+/examples/
+/field/*
+!/field/versions.png

@@ -1,0 +1,23 @@
+{
+    "library": "sha2",
+    "version": 3,
+    "modules": {
+        "sha2": {
+            "version": "0.11.0",
+            "symbols": [
+                "Sha224::default",
+                "Sha224::digest",
+                "Sha224::new",
+                "Sha256::default",
+                "Sha256::digest",
+                "Sha256::new",
+                "Sha384::default",
+                "Sha384::digest",
+                "Sha384::new",
+                "Sha512::default",
+                "Sha512::digest",
+                "Sha512::new"
+            ]
+        }
+    }
+}

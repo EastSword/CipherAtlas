@@ -1,0 +1,65 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+# uv.lock records a global one-week exclude-newer cutoff, which developer
+# machines set in /etc/uv/uv.toml. CI sets the same, or `uv sync --locked`
+# sees the cutoff as removed and fails.
+env:
+  UV_VERSION: "0.13.17"
+  UV_EXCLUDE_NEWER: "1 week"
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+          python-version: "3.15"
+      - name: Install
+        run: uv sync --locked
+      - name: Check (ruff, ty, TOML, YAML, whitespace)
+        run: uv run prek run --all-files --show-diff-on-failure
+
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        python: ["3.11", "3.15"]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+          python-version: ${{ matrix.python }}
+      - name: Install
+        run: uv sync --locked
+      # Grammars are downloaded on first use. The cache directory is
+      # versioned by tree-sitter-language-pack, which uv.lock pins.
+      - name: Locate the grammar cache
+        id: grammars
+        shell: bash
+        run: |
+          dir=$(uv run python -c 'import tree_sitter_language_pack as t; print(t.pack_with_config().cache_dir())')
+          echo "dir=$dir" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.grammars.outputs.dir }}
+          key: grammars-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('uv.lock') }}
+      # Timing tests (marked slow) depend on the machine; they run locally.
+      - name: Test
+        run: uv run pytest -m "not slow" -ra

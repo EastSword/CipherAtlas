@@ -1,0 +1,24 @@
+{
+    "library": "sm3",
+    "version": 3,
+    "modules": {
+        "sm3": {
+            "version": "0.4.2",
+            "symbols": {
+                "Sm3::new": {
+                    "algorithm": "SM3",
+                    "primitive": "hash"
+                },
+                "Sm3::digest": {
+                    "algorithm": "SM3",
+                    "primitive": "hash",
+                    "operation": "hash"
+                },
+                "Sm3::default": {
+                    "algorithm": "SM3",
+                    "primitive": "hash"
+                }
+            }
+        }
+    }
+}

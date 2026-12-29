@@ -1,0 +1,77 @@
+{
+    "library": "gmssl",
+    "version": 3,
+    "modules": {
+        "gmssl.sm2": {
+            "version": "3.2.2",
+            "symbols": {
+                "CryptSM2": {
+                    "algorithm": "SM2",
+                    "primitive": [
+                        "public-key-encryption",
+                        "signature"
+                    ]
+                },
+                "CryptSM2.sign": {
+                    "algorithm": "SM2",
+                    "primitive": "signature",
+                    "operation": "sign"
+                },
+                "CryptSM2.verify": {
+                    "algorithm": "SM2",
+                    "primitive": "signature",
+                    "operation": "verify"
+                },
+                "CryptSM2.sign_with_sm3": {
+                    "algorithm": "SM2",
+                    "primitive": "signature",
+                    "operation": "sign"
+                },
+                "CryptSM2.verify_with_sm3": {
+                    "algorithm": "SM2",
+                    "primitive": "signature",
+                    "operation": "verify"
+                },
+                "CryptSM2.encrypt": {
+                    "algorithm": "SM2",
+                    "primitive": "public-key-encryption",
+                    "operation": "encrypt"
+                },
+                "CryptSM2.decrypt": {
+                    "algorithm": "SM2",
+                    "primitive": "public-key-encryption",
+                    "operation": "decrypt"
+                }
+            }
+        },
+        "gmssl.sm3": {
+            "version": "3.2.2",
+            "symbols": {
+                "sm3_hash": {
+                    "algorithm": "SM3",
+                    "primitive": "hash",
+                    "operation": "hash"
+                }
+            }
+        },
+        "gmssl.sm4": {
+            "version": "3.2.2",
+            "symbols": {
+                "CryptSM4": {
+                    "algorithm": "SM4",
+                    "primitive": "block-cipher"
+                },
+                "CryptSM4.crypt_ecb": {
+                    "algorithm": "SM4",
+                    "primitive": "block-cipher",
+                    "mode": "ecb"
+                },
+                "CryptSM4.crypt_cbc": {
+                    "algorithm": "SM4",
+                    "primitive": "block-cipher",
+                    "mode": "cbc"
+                }
+            }
+        }
+    }
+}

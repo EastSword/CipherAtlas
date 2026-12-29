@@ -1,0 +1,15 @@
+[project]
+name = "cipheratlas"
+version = "0.2.0"
+license = "MIT"
+description = "Local inventory and change review for cryptographic API usage"
+requires-python = ">=3.11"
+dependencies = ["cryptogrep", "keyring>=25,<26", "tree-sitter-language-pack==2.2.0", "tree-sitter==0.27.0","httpx>=0.28,<1"]
+[tool.uv.sources]
+cryptogrep = {path = "cryptogrep",editable = true}
+[dependency-groups]
+dev = ["pytest>=8","ruff>=0.14"]
+[tool.pytest.ini_options]
+testpaths=["console"]
+[tool.ruff]
+extend-exclude=["cryptogrep"]

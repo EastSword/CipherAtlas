@@ -1,0 +1,14 @@
+{
+    "library": "sm3",
+    "version": 3,
+    "modules": {
+        "sm3": {
+            "version": "0.4.2",
+            "symbols": [
+                "Sm3::default",
+                "Sm3::digest",
+                "Sm3::new"
+            ]
+        }
+    }
+}
