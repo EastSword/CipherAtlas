@@ -14,72 +14,90 @@
     <div id="gate">
       <div class="loginPanel">
         <div class="art">
-          <div class="circuit"><img src="/icon.svg" width="156" alt="" /></div>
-          <div>
-            <strong>密图 · CipherAtlas</strong>
-            <p>密码资产管理与版本追踪</p>
+          <div class="brand">
+            <img src="/icon.svg" width="40" height="40" alt="" />密图
+            <span>CipherAtlas</span>
+          </div>
+          <canvas
+            id="knot"
+            width="1380"
+            height="1230"
+            aria-hidden="true"
+          ></canvas>
+          <div class="signature">
+            <span class="axis" aria-hidden="true"></span>
+            <div>密码资产管理与版本追踪</div>
           </div>
         </div>
-        <form id="login">
-          <small>本机工作台</small>
-          <h1 id="welcome">登录密图</h1>
-          <div id="bootstrap" hidden>
-            <p class="hint">
-              首次使用，请选择数据目录中的
-              <code>setup-code.txt</code> 验证本机身份。默认文件在
-              CipherAtlas/data 下，初始化后自动删除。
-            </p>
+        <div class="authArea">
+          <button class="theme" type="button" aria-label="切换主题"></button>
+          <form id="login">
+            <div class="mobileBrand brand">
+              <img src="/icon.svg" width="32" alt="" />密图
+              <span>CipherAtlas</span>
+            </div>
+            <div class="host"><span></span>本机工作台</div>
+            <h1 id="welcome">登录密图</h1>
+            <div id="bootstrap" hidden>
+              <p class="hint">
+                首次使用，请选择
+                <code>data/setup-code.txt</code>
+                验证本机身份。完成后系统会自动删除该文件。
+              </p>
+              <label class="fileBox"
+                ><span>选择初始化文件</span
+                ><input type="file" id="setupFile" accept=".txt"
+              /></label>
+            </div>
             <label
-              >初始化文件<input type="file" id="setupFile" accept=".txt"
+              >用户名<input
+                name="name"
+                autocomplete="username"
+                required
+                minlength="3"
+                maxlength="32"
+                placeholder="输入账号名称"
             /></label>
-          </div>
-          <label
-            >用户名<input
-              name="name"
-              autocomplete="username"
-              required
-              minlength="3"
-              maxlength="32"
-              placeholder="输入账号名称"
-          /></label>
-          <label
-            >密码<input
-              type="password"
-              name="password"
-              autocomplete="current-password"
-              required
-              maxlength="128"
-              placeholder="输入密码"
-          /></label>
-          <label id="repeat" hidden
-            >确认密码<input
-              type="password"
-              name="again"
-              autocomplete="new-password"
-              maxlength="128"
-              placeholder="再次输入密码"
-          /></label>
-          <p class="hint" id="strength" hidden>
-            15 至 128
-            个字符。避免用户名、产品名、常见密码和重复序列，推荐使用多词长口令。
-          </p>
-          <p role="alert" id="loginError"></p>
-          <button id="enter" disabled>登录</button>
-        </form>
+            <label
+              >密码<input
+                type="password"
+                name="password"
+                autocomplete="current-password"
+                required
+                maxlength="128"
+                placeholder="输入密码"
+            /></label>
+            <label id="repeat" hidden
+              >确认密码<input
+                type="password"
+                name="again"
+                autocomplete="new-password"
+                maxlength="128"
+                placeholder="再次输入密码"
+            /></label>
+            <p class="hint" id="strength" hidden>
+              15 至 128
+              个字符。避免用户名、产品名、常见密码和重复序列，推荐使用多词长口令。
+            </p>
+            <p role="alert" id="loginError"></p>
+            <button id="enter" disabled>登录</button>
+          </form>
+        </div>
       </div>
     </div>
     <header hidden>
-      <strong
-        ><img src="/icon.svg" width="39" height="39" alt="" />密图 ·
-        CipherAtlas</strong
-      >
+      <div class="brand">
+        <img src="/icon.svg" width="35" height="35" alt="" />密图
+        <span>CipherAtlas</span>
+      </div>
       <span class="space"></span
       ><button id="capabilities" class="dark">能力与规则</button>
       <button id="logs" class="dark admin">审计日志</button>
       <button id="accounts" class="dark admin">托管连接</button>
       <button id="plans" class="dark admin">扫描计划</button>
-      <button id="add" class="admin">＋ 批量导入</button>
-      <button id="profile" class="dark"></button>
+      <button id="add" class="admin">批量导入</button>
+      <button class="theme" type="button" aria-label="切换主题"></button
+      ><button id="profile" class="dark"></button>
     </header>
     <main hidden>
       <aside>
@@ -87,11 +105,13 @@
           <span class="label">组织空间</span
           ><button class="plain admin" id="createGroup">＋ 创建</button>
         </div>
-        <select id="group" aria-label="当前组织"></select>
+        <div class="groupSelect">
+          <select id="group" aria-label="当前组织"></select>
+        </div>
         <button id="summary">组织总览</button>
         <div class="label" id="repoCount">项目</div>
         <nav></nav>
-        <p class="hint">按 Git 提交保留历史扫描。人工复核只影响当前记录。</p>
+        <p class="hint">按 Git 提交保留历史记录。人工复核仅影响当前批次。</p>
       </aside>
       <section>
         <div id="empty">导入 GitHub 或 GitLab 仓库，开始盘点。</div>
@@ -123,7 +143,7 @@
               <article id="dmetrics"></article>
               <div class="row">
                 <h2>算法变化</h2>
-                <button id="exportDiff" class="plain">导出差异 ↓</button>
+                <button id="exportDiff" class="plain">导出差异</button>
               </div>
               <div id="dsummary"></div>
               <div class="row">
@@ -147,7 +167,7 @@
                       <th>方向</th>
                       <th>算法</th>
                       <th>库与调用</th>
-                      <th>文件与行号 ↗</th>
+                      <th>文件与行号</th>
                     </tr>
                   </thead>
                   <tbody id="delta"></tbody>
@@ -160,21 +180,37 @@
           </div>
           <div id="inventory">
             <article id="metrics"></article>
-            <div class="row">
-              <h2>算法分布</h2>
-              <small>按命中记录计数 · 已剔除误报</small>
+            <div id="plots">
+              <div class="panel">
+                <div class="row chartHeading">
+                  <h2>算法分布</h2>
+                  <button class="quiet" id="allAlgs" aria-expanded="false">
+                    查看全部
+                  </button>
+                </div>
+                <div id="charts"></div>
+              </div>
+              <div class="panel">
+                <div class="row chartHeading">
+                  <h2 id="breakdown"></h2>
+                  <small>命中记录</small>
+                </div>
+                <div id="ranks"></div>
+              </div>
             </div>
-            <div id="charts"></div>
-            <div class="row">
-              <h2>源码复核</h2>
-              <button id="download" class="plain">导出 JSON ↓</button>
+            <div class="row reviewTitle">
+              <h2>源码复核 <span id="resultCount"></span></h2>
+              <button id="download" class="plain">导出 JSON</button>
             </div>
             <div class="row filters">
-              <input
-                type="search"
-                id="q"
-                placeholder="搜索项目、文件、库或 API"
-              /><select id="alg"></select
+              <div class="searchBox">
+                <input
+                  type="search"
+                  id="q"
+                  placeholder="搜索项目、文件、库或 API"
+                />
+              </div>
+              <select id="alg" aria-label="按算法筛选"></select
               ><select id="scope">
                 <option>全部路径</option>
                 <option>排除测试路径</option>
@@ -193,7 +229,7 @@
                   <tr>
                     <th>算法 / 模式</th>
                     <th>库与调用</th>
-                    <th>文件与行号 ↗</th>
+                    <th>文件与行号</th>
                     <th>复核状态</th>
                   </tr>
                 </thead>

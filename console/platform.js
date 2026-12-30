@@ -392,11 +392,7 @@ async function loadDiff() {
           "变化文件",
           new Set([...d.added, ...d.removed].map((r) => r.path)).size,
         ],
-      ].map(([name, n]) => {
-        const box = el("div");
-        box.append(el("small", name), el("b", n));
-        return box;
-      }),
+      ].map(([name, n]) => metric(name, n)),
     );
     const changed = d.totals.filter((r) => r.before !== r.after);
     $("#dsummary").replaceChildren(
