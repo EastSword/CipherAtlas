@@ -1,6 +1,6 @@
 [project]
 name = "cipheratlas"
-version = "0.3.0"
+version = "0.4.0"
 license = "MIT"
 description = "Local inventory and change review for cryptographic API usage"
 requires-python = ">=3.11"

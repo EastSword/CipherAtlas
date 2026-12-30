@@ -16,6 +16,7 @@ def init(c):
     INSERT OR IGNORE INTO projects(url) SELECT DISTINCT url FROM runs;
     CREATE TABLE IF NOT EXISTS policies(id INTEGER PRIMARY KEY, changes TEXT);
     INSERT OR IGNORE INTO policies VALUES(1,'[]');
+    CREATE TABLE IF NOT EXISTS reports(run INTEGER,kind TEXT,body BLOB,PRIMARY KEY(run,kind));
     CREATE TABLE IF NOT EXISTS trash(run INTEGER PRIMARY KEY);
     CREATE TABLE IF NOT EXISTS highwater(name TEXT PRIMARY KEY, last INTEGER);
     INSERT OR IGNORE INTO highwater VALUES('runs',0),('hits',0);
@@ -23,6 +24,7 @@ def init(c):
     """)
     for table, col, default in [
         ("runs", "policy", "INTEGER DEFAULT 1"),
+        ("hits", "detail", "TEXT"),
         ("hits", "module", "TEXT DEFAULT ''"),
         ("hits", "engine_alg", "TEXT DEFAULT ''"),
     ]:
@@ -119,6 +121,9 @@ def change(c, x, actor, action):
     c.execute(
         "DELETE FROM edits WHERE hit IN (SELECT id FROM hits WHERE run IN (SELECT id FROM runs WHERE url=?))",
         (url,),
+    )
+    c.execute(
+        "DELETE FROM reports WHERE run IN (SELECT id FROM runs WHERE url=?)", (url,)
     )
     c.execute("DELETE FROM hits WHERE run IN (SELECT id FROM runs WHERE url=?)", (url,))
     c.execute("DELETE FROM schedules WHERE url=?", (url,))

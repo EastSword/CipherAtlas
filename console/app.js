@@ -138,8 +138,7 @@ async function load(id, keep = false, requested = orgId) {
     groupProgress(data.versions, projects, keep);
   }
   if (!keep) {
-    $("#q").value = "";
-    rankFilter = "";
+    resetDrill();
     expanded = false;
     $("#scope").selectedIndex = 0;
     $("#status").selectedIndex = 0;
@@ -280,7 +279,7 @@ function render() {
   const scope = $("#scope").selectedIndex,
     status = $("#status"),
     q = $("#q").value.toLowerCase();
-  const scoped = rows.filter((r) => !scope || isTest(r) === (scope === 2));
+  const scoped = rows.filter((r) => inScope(r, scope));
   const valid = scoped.filter((r) => r.status !== "误报"),
     dist = new Map();
   for (const r of valid)
@@ -295,24 +294,26 @@ function render() {
     metrics.splice(1, 0, ["涉及项目", new Set(valid.map((r) => r.url)).size]);
   $("#metrics").classList.toggle("five", !current.url);
   $("#metrics").replaceChildren(
-    ...metrics.map(([name, num]) => metric(name, num)),
+    ...metrics.map(([name, num]) => clickableMetric(name, num, valid)),
   );
   plot(valid, dist);
+  showSignals(valid);
   const filtered = scoped.filter(
     (r) =>
+      matchesDrill(r) &&
       (!rankFilter || dimension(r) === rankFilter) &&
       (!status.selectedIndex || r.status === status.value) &&
       (!$("#alg").value || r.effective === $("#alg").value) &&
-      [r.url, r.path, r.symbol, r.lib, r.effective, r.note]
-        .join(" ")
-        .toLowerCase()
-        .includes(q),
+      searchMatch(r, q),
   );
   $("#resultCount").textContent = formatCount(filtered.length);
   const pages = Math.max(1, Math.ceil(filtered.length / 25));
   page = Math.max(0, Math.min(page, pages - 1));
   $("#count").textContent =
     filtered.length + " 条记录 · 第 " + (page + 1) + " / " + pages + " 页";
+  $("#pageNo").max = pages;
+  if (document.activeElement !== $("#pageNo")) $("#pageNo").value = page + 1;
+  $("#jumpPage").hidden = pages <= 1;
   $("#prev").disabled = !page;
   $("#next").disabled = page + 1 >= pages;
   $("#inventory tbody").replaceChildren();
@@ -332,7 +333,20 @@ function render() {
     if (r.engine_alg && r.engine_alg !== r.alg)
       a.append(el("small", "引擎 " + r.engine_alg));
     if (r.effective !== r.alg) a.append(el("small", "原判 " + r.alg));
-    s.append(el("code", r.symbol), el("small", r.lib + " · " + r.op));
+    s.append(
+      el("code", r.symbol),
+      el(
+        "small",
+        [r.module || r.lib, r.usage, r.op !== "—" ? r.op : ""]
+          .filter(Boolean)
+          .join(" · "),
+      ),
+    );
+    if (r.function)
+      p.append(
+        button(r.function.name + "()", () => openTree(r), "jump fnJump"),
+      );
+    if (isVendor(r)) a.append(el("small", "依赖目录"));
     const link = el("a", r.path + ":" + r.line + ":" + r.col);
     const repo = r.url || current.url;
     if (r.url)
@@ -363,6 +377,15 @@ function render() {
     b.onclick = () => review(r);
     b.title = r.note || "人工复核";
     e.append(b);
+    b.classList.toggle("auto", r.status === "自动确认");
+    const why = el(
+      "small",
+      r.confidence
+        ? (r.effective !== r.alg ? "原判" : "") + r.confidence + "置信"
+        : "待分析",
+    );
+    why.title = r.reason || "历史记录待分析";
+    e.append(why);
     tr.append(a, s, p, e);
     $("#inventory tbody").append(tr);
   }
@@ -385,6 +408,7 @@ async function review(r) {
     r.symbol +
     " · 原始判断 " +
     r.alg;
+  showProof(r);
   const f = $("#edit").elements;
   f.alg.value = r.effective;
   f.status.value = r.rev ? r.status : "已确认";
@@ -405,6 +429,7 @@ $("#edit").onsubmit = async (e) => {
       ...Object.fromEntries(new FormData(e.target)),
     });
     $("#review").close();
+    if ($("#treeDialog").open) $("#treeDialog").close();
     await load(current.id, true);
   } catch (err) {
     alert(err.message);
@@ -412,20 +437,15 @@ $("#edit").onsubmit = async (e) => {
 };
 for (const b of document.querySelectorAll(".cancel"))
   b.onclick = () => b.closest("dialog").close();
-for (const s of ["#q", "#alg", "#scope", "#status"])
+for (const s of ["#q", "#alg", "#scope", "#status", "#usage", "#confidence"])
   $(s).oninput = () => {
+    if ($("#status").value === "误报") drillType = policyFilter = "";
     page = 0;
     render();
   };
 $("#version").onchange = (e) => load(Number(e.target.value));
-$("#prev").onclick = () => {
-  page--;
-  render();
-};
-$("#next").onclick = () => {
-  page++;
-  render();
-};
+$("#prev").onclick = () => goPage(page - 1);
+$("#next").onclick = () => goPage(page + 1);
 $("#download").onclick = async () => {
   await api("export", {
     kind: current.url ? "run" : "org",
@@ -639,10 +659,16 @@ function plot(valid, dist) {
       el("small", (share < 0.05 ? "<0.1" : share.toFixed(1)) + "%"),
     );
     item.onclick = () => {
-      if (name === null) expanded = true;
-      else $("#alg").value = selected ? "" : name;
-      page = 0;
-      render();
+      if (name === null) {
+        expanded = true;
+        render();
+        return;
+      }
+      if (selected) {
+        $("#alg").value = "";
+        page = 0;
+        render();
+      } else drill("算法", name);
     };
     arc.onclick = item.onclick;
     arc.onmouseenter = () => item.classList.add("lit");
@@ -669,9 +695,11 @@ function plot(valid, dist) {
     );
     row.onclick = () => {
       const pos = ranks.scrollTop;
-      rankFilter = active ? "" : name;
-      page = 0;
-      render();
+      if (active) {
+        rankFilter = "";
+        page = 0;
+        render();
+      } else drill("排行", name);
       ranks.scrollTop = pos;
     };
     ranks.append(row);

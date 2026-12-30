@@ -10,6 +10,7 @@
     href="/icon.svg"
     type="image/svg+xml"
   />
+  <link rel="stylesheet" href="/explore.css" />
   <body class="locked">
     <div id="gate">
       <div class="loginPanel">
@@ -301,8 +302,28 @@
                 <div id="ranks"></div>
               </div>
             </div>
-            <div class="row reviewTitle">
+            <div id="triage" class="row">
+              <button id="treeOpen" class="plain">算法血缘</button>
+              <div id="signals"></div>
+              <button id="scopeAction" class="quiet"></button>
+            </div>
+            <div class="row reviewTitle" id="reviewTitle">
               <h2>源码复核 <span id="resultCount"></span></h2>
+              <button class="quiet" id="clearFilters">清除筛选</button>
+              <button
+                class="plain nativeDoc"
+                id="cbom"
+                title="CycloneDX 1.7，按引擎原判导出"
+              >
+                CBOM
+              </button>
+              <button
+                class="plain nativeDoc"
+                id="sarif"
+                title="SARIF 2.1.0，按引擎原判导出"
+              >
+                SARIF
+              </button>
               <button id="download" class="plain">导出 JSON</button>
             </div>
             <div class="row filters">
@@ -310,22 +331,38 @@
                 <input
                   type="search"
                   id="q"
-                  placeholder="搜索项目、文件、库或 API"
+                  placeholder="搜索项目、路径、函数、路由或 API"
                 />
               </div>
               <select id="alg" aria-label="按算法筛选"></select
               ><select id="scope">
                 <option>全部路径</option>
                 <option>排除测试路径</option>
-                <option>仅测试路径</option></select
-              ><select id="status">
+                <option>仅测试路径</option>
+                <option>仅业务源码</option>
+                <option>仅依赖目录</option></select
+              ><select id="usage" aria-label="按使用方式筛选">
+                <option value="">全部用法</option>
+                <option>调用</option>
+                <option>类型引用</option>
+                <option>引用</option>
+              </select>
+              <select id="confidence" aria-label="按置信度筛选">
+                <option value="">全部置信度</option>
+                <option value="高">高置信</option>
+                <option value="中">中置信</option>
+                <option value="低">低置信</option>
+              </select>
+              <select id="status">
                 <option>全部状态</option>
+                <option>自动确认</option>
                 <option>待复核</option>
                 <option>已确认</option>
                 <option>已修订</option>
                 <option>误报</option>
               </select>
             </div>
+            <div id="applied"></div>
             <div class="scroll">
               <table>
                 <thead>
@@ -333,7 +370,7 @@
                     <th>算法 / 模式</th>
                     <th>库与调用</th>
                     <th>文件与行号</th>
-                    <th>复核状态</th>
+                    <th>置信度 / 复核</th>
                   </tr>
                 </thead>
                 <tbody></tbody>
@@ -343,14 +380,67 @@
               <span id="count"></span
               ><button id="prev" class="plain">上一页</button
               ><button id="next" class="plain">下一页</button>
+              <form id="jumpPage">
+                前往<input
+                  id="pageNo"
+                  aria-label="目标页码"
+                  type="number"
+                  min="1"
+                  step="1"
+                  required
+                />页<button class="plain">跳转</button>
+              </form>
             </div>
             <p class="hint">
-              统计来自源码静态分析。测试标签依据文件路径，未识别或未启用的代码需要另行确认。点击复核状态即可修改。
+              高置信仅表示算法身份明确，不代表生产启用或安全合规。点击状态可修订。业务源码按路径排除测试与常见依赖目录。CBOM
+              和 SARIF 按引擎原判导出，JSON 保留人工复核。
             </p>
           </div>
         </div>
       </section>
     </main>
+    <dialog id="breakout">
+      <div class="row">
+        <h2 id="breakTitle"></h2>
+        <button class="plain cancel">关闭</button>
+      </div>
+      <input
+        type="search"
+        id="breakSearch"
+        aria-label="搜索分组"
+        placeholder="查找分组"
+      />
+      <div id="breakList"></div>
+    </dialog>
+    <dialog id="treeDialog" aria-labelledby="treeHeading">
+      <div class="row">
+        <h2 id="treeHeading">算法血缘</h2>
+        <button class="plain cancel">关闭</button>
+      </div>
+      <div class="row" id="treeBar">
+        <select id="treeMode" aria-label="血缘视角">
+          <option value="algorithm">按算法</option>
+          <option value="api">密码 API</option>
+          <option value="combination">同函数组合</option>
+          <option value="route">HTTP 接口</option>
+          <option value="function">按函数</option>
+        </select>
+        <input
+          type="search"
+          id="treeQuery"
+          placeholder="搜索算法、函数、路由或调用"
+          aria-label="搜索血缘"
+        />
+        <small id="treeStat"></small>
+      </div>
+      <div id="forest">
+        <div id="roots"></div>
+        <div id="branches"></div>
+      </div>
+      <p class="hint">
+        基于静态语法树。路径展示可解析的路由与候选调用关系。同函数出现多个算法不代表执行顺序或数据流。点击调用查看源码和置信依据。
+      </p>
+    </dialog>
     <dialog id="import">
       <form id="new">
         <h2>批量导入仓库</h2>
@@ -483,6 +573,7 @@
       <form id="edit">
         <h2>复核算法判断</h2>
         <p id="original"></p>
+        <div id="proof"></div>
         <pre id="source"></pre>
         <label>算法或模式<input name="alg" required maxlength="100" /></label
         ><label
@@ -718,6 +809,7 @@
     </dialog>
     <script src="/app.js"></script>
     <script src="/platform.js"></script>
+    <script src="/explore.js"></script>
     <script src="/workspace.js"></script>
   </body>
 </html>

@@ -9,6 +9,7 @@ import sqlite3
 import subprocess
 import sys
 import threading
+from collections import defaultdict
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -19,8 +20,9 @@ import compare
 import connections
 import inventory
 import jobs
+import lineage
 import policy
-from cryptogrep.languages import available_languages
+import reports
 from cryptogrep.scanner import create_scanner
 from loguru import logger
 
@@ -188,16 +190,17 @@ def scan(i, url, ref, token):
             timeout=480,
             check=True,
         )
-        files, skipped, rows = json.loads(out.stdout)
+        files, skipped, rows, documents = json.loads(out.stdout)
         with db() as c:
             c.execute("BEGIN IMMEDIATE")
             last = c.execute(
                 "SELECT max(last,coalesce((SELECT max(id) FROM hits),0)) FROM highwater WHERE name='hits'"
             ).fetchone()[0]
             c.executemany(
-                "INSERT INTO hits(id,run,path,line,col,symbol,lib,alg,op,module,engine_alg) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+                "INSERT INTO hits(id,run,path,line,col,symbol,lib,alg,op,module,detail,engine_alg) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
                 ((last + n, *row) for n, row in enumerate(rows, 1)),
             )
+            reports.save(c, i, documents)
             c.execute(
                 "UPDATE runs SET state=?,files=?,skipped=? WHERE id=?",
                 ("完成" if files else "无支持的源文件", files, skipped, i),
@@ -209,17 +212,8 @@ def scan(i, url, ref, token):
             c.execute("UPDATE runs SET state=? WHERE id=?", (stage, i))
 
 
-def worker(i):
-    import tomllib
-
-    import cryptogrep
-
-    ext = {}
-    for name in available_languages():
-        cfg = Path(cryptogrep.__file__).parent / "languages" / name / "language.toml"
-        for suffixes in tomllib.loads(cfg.read_text())["grammars"].values():
-            for suffix in suffixes:
-                ext["." + suffix] = name
+def worker(i, extended=False, history=False):
+    ext = {suffix: lang for suffix, (lang, _) in lineage.grammars().items()}
     with db() as c:
         version = c.execute("SELECT policy FROM runs WHERE id=?", (i,)).fetchone()[0]
         rules = {
@@ -227,19 +221,33 @@ def worker(i):
         }
     ext = {k: v for k, v in ext.items() if (v, "", "", "") not in rules}
     root = ROOT / str(i)
+    if root.is_symlink() or not root.is_dir():
+        raise ValueError("扫描目录不可用")
     paths = []
     skipped = 0
+    if history:
+        with db() as c:
+            old = [
+                dict(h)
+                for h in c.execute("SELECT * FROM hits WHERE run=? ORDER BY id", (i,))
+            ]
+        wanted = {h["path"] for h in old}
+    else:
+        wanted = None
     for base, dirs, files in os.walk(root):
         dirs[:] = [d for d in dirs if d != ".git" and not (Path(base) / d).is_symlink()]
         for f in files:
             p = Path(base) / f
-            if p.suffix not in ext:
+            if p.suffix not in ext or (
+                wanted is not None and str(p.relative_to(root)) not in wanted
+            ):
                 continue
             if p.is_symlink() or p.stat().st_size > 4000000:
                 skipped += 1
             else:
                 paths.append(p)
-    rows = []
+    rows, findings = [], []
+    checker = reports.checks()
     if paths:
         scanner = create_scanner(sorted({ext[p.suffix] for p in paths}))
         result = scanner.scan(sorted(paths))
@@ -249,22 +257,91 @@ def worker(i):
             alg = policy.apply(rules, ext[loc.file.path.suffix], h)
             if not alg:
                 continue
+            findings.append(h)
             rows.append(
-                [
-                    i,
-                    str(loc.file.path.relative_to(root)),
-                    loc.start_line,
-                    loc.start_column,
-                    h.symbol,
-                    h.library,
-                    alg,
-                    h.columns.operation or "—",
-                    h.module,
-                    h.columns.algorithm or "未知",
-                ]
+                {
+                    "path": str(loc.file.path.relative_to(root)),
+                    "line": loc.start_line,
+                    "col": loc.start_column,
+                    "symbol": h.symbol,
+                    "lib": h.library,
+                    "alg": alg,
+                    "op": h.columns.operation or "—",
+                    "module": h.module,
+                    "engine_alg": h.columns.algorithm or "未知",
+                    "info": reports.facts(h, checker, root),
+                }
             )
         paths = list(set(paths) - set(result.unreadable))
-    print(json.dumps([len(paths), skipped, rows]))
+    fields = ("path", "line", "col", "symbol", "lib", "alg", "op", "module")
+    verified = True
+    if history:
+        # Link evidence only to an identical saved finding. Never change a review.
+        def signature(r):
+            return tuple(r[k] for k in fields[:-1])
+
+        index = defaultdict(list)
+        for r in rows:
+            index[signature(r)].append(r)
+        verified = len(old) == len(rows)
+        for h in old:
+            matches = index[signature(h)]
+            if matches and (not h["module"] or matches[-1]["module"] == h["module"]):
+                match = matches.pop()
+                h.update(
+                    info=match["info"],
+                    module=match["module"],
+                    engine_alg=match["engine_alg"],
+                )
+            else:
+                verified = False
+                h["engine_alg"] = ""
+        rows = old
+    lineage.analyze(root, rows)
+    documents = reports.native(root, findings) if verified and extended else {}
+    if history:
+        with db() as c:
+            c.execute("BEGIN IMMEDIATE")
+            if not c.execute(
+                "SELECT 1 FROM runs WHERE id=? AND state='完成'", (i,)
+            ).fetchone():
+                return
+            c.executemany(
+                "UPDATE hits SET detail=? WHERE id=? AND run=? AND detail IS NULL",
+                [(json.dumps(h["info"]), h["id"], i) for h in rows],
+            )
+            reports.save(c, i, documents)
+            access.audit(c, "本机分析", "补充静态证据", f"#{i} · {len(rows)} 条")
+        return
+    raw = [
+        [i, *(h[k] for k in fields), json.dumps(h["info"]), h["engine_alg"]]
+        for h in rows
+    ]
+    payload = [len(paths), skipped, raw]
+    if extended:
+        payload.append(documents)
+    print(json.dumps(payload))
+
+
+def backfill():
+    with db() as c:
+        ids = [
+            r[0]
+            for r in c.execute("""SELECT r.id FROM runs r WHERE r.state='完成' AND
+            (EXISTS(SELECT 1 FROM hits h WHERE h.run=r.id AND h.detail IS NULL)
+            OR (NOT EXISTS(SELECT 1 FROM hits h WHERE h.run=r.id)
+            AND NOT EXISTS(SELECT 1 FROM reports d WHERE d.run=r.id))) ORDER BY r.id DESC""")
+        ]
+    for i in ids:
+        try:
+            subprocess.run(
+                [sys.executable, str(BASE / "server.py"), "enrich", str(i)],
+                check=True,
+                timeout=480,
+                capture_output=True,
+            )
+        except (subprocess.SubprocessError, OSError):
+            print(f"历史分析 #{i} 未完成", file=sys.stderr)
 
 
 def revise(x, actor="本机"):
@@ -304,7 +381,9 @@ def query(route):
             ]
         if m := re.fullmatch(r"/api/org/(\d+)", route):
             c.execute("BEGIN")
-            return inventory.summary(c, int(m[1]))
+            summary = inventory.summary(c, int(m[1]))
+            summary["rows"] = [lineage.present(h) for h in summary["rows"]]
+            return summary
         if route == "/api/rules":
             return policy.overview(c)
         if route == "/api/users":
@@ -365,7 +444,7 @@ def query(route):
             raise ValueError("无效地址")
         if m[1] == "run":
             return [
-                dict(h)
+                lineage.present(h)
                 for h in c.execute(
                     "SELECT * FROM current_hits WHERE run=? ORDER BY path,line,col",
                     (int(m[2]),),
@@ -416,6 +495,8 @@ class Handler(BaseHTTPRequestHandler):
             "/icon.svg": ("icon.svg", "image/svg+xml"),
             "/workspace.js": ("workspace.js", "text/javascript"),
             "/workspace.css": ("workspace.css", "text/css"),
+            "/explore.js": ("explore.js", "text/javascript"),
+            "/explore.css": ("explore.css", "text/css"),
             "/app.js": ("app.js", "text/javascript"),
             "/platform.js": ("platform.js", "text/javascript"),
             "/style.css": ("style.css", "text/css"),
@@ -592,16 +673,26 @@ class Handler(BaseHTTPRequestHandler):
                 elif action == "rule":
                     output = policy.configure(c, x, actor)
                 elif action == "export":
-                    kind = {"org": "组织清单", "run": "项目清单", "diff": "版本差异"}[
-                        x["kind"]
-                    ]
+                    kind = {
+                        "org": "组织清单",
+                        "run": "项目清单",
+                        "diff": "版本差异",
+                        "cbom": "CBOM",
+                        "sarif": "SARIF",
+                    }[x["kind"]]
                     access.audit(
                         c,
                         actor,
                         "导出" + kind,
                         " / ".join(str(int(i)) for i in x["ids"][:2]),
                     )
-                    output = {}
+                    if not isinstance(x["ids"], list) or not x["ids"]:
+                        raise ValueError("请选择要导出的版本")
+                    output = (
+                        reports.read(c, int(x["ids"][0]), x["kind"])
+                        if x["kind"] in {"cbom", "sarif"}
+                        else {}
+                    )
             if action == "delete":
                 output["pending"] = inventory.cleanup(db, ROOT)
             if action in {"batch", "scan", "schedule"}:
@@ -627,12 +718,15 @@ class Handler(BaseHTTPRequestHandler):
 
 if __name__ == "__main__":
     if len(sys.argv) == 3 and sys.argv[1] == "worker":
-        worker(int(sys.argv[2]))
+        worker(int(sys.argv[2]), extended=True)
+    elif len(sys.argv) == 3 and sys.argv[1] == "enrich":
+        worker(int(sys.argv[2]), extended=True, history=True)
     else:
         lock = (ROOT / ".server.lock").open("a")
         fcntl.flock(lock, fcntl.LOCK_NB | fcntl.LOCK_EX)
         httpd = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
         init()
+        threading.Thread(target=backfill, daemon=True).start()
         threading.Thread(target=jobs.run, args=(db, check, scan), daemon=True).start()
         print(f"CipherAtlas http://{HOST}", flush=True)
         httpd.serve_forever()
