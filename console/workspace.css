@@ -729,3 +729,21 @@ button.destructive:hover:not(:disabled) {
 #scopeHelp {
   margin: 6px 0 16px;
 }
+#credentials {
+  border: 0;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+}
+#targetBox {
+  background: var(--raised);
+  padding: 11px 13px;
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+#targetHost {
+  font-size: 13px;
+  font-weight: 600;
+  margin-left: 5px;
+}

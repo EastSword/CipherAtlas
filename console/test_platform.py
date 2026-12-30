@@ -23,15 +23,30 @@ def isolated(tmp_path, monkeypatch):
     [
         ("github.com", "Authorization", "Bearer example-credential", "/user/repos"),
         ("gitlab.com", "PRIVATE-TOKEN", "example-credential", "/api/v4/projects"),
+        (
+            "http://lab.example.invalid:8929",
+            "PRIVATE-TOKEN",
+            "example-credential",
+            "/api/v4/projects",
+        ),
+        (
+            "http://203.0.113.12",
+            "PRIVATE-TOKEN",
+            "example-credential",
+            "/api/v4/projects",
+        ),
         ("code.example.org", "PRIVATE-TOKEN", "example-credential", "/api/v4/projects"),
     ],
 )
 def test_pat_flow(host, header, expected, path, monkeypatch):
     monkeypatch.setenv("CG_GITLAB_HOST", "code.example.org")
     real_client = httpx.Client
+    origin = connections.origin(host)
 
     def handle(req):
-        assert req.url.host == ("api.github.com" if host == "github.com" else host)
+        assert str(req.url).startswith(
+            ("https://api.github.com" if host == "github.com" else origin) + "/"
+        )
         assert req.headers[header] == expected
         if req.url.path.endswith("/user"):
             return httpx.Response(200, json={"login": "example", "username": "example"})
@@ -55,13 +70,17 @@ def test_pat_flow(host, header, expected, path, monkeypatch):
     vault = Mock()
     monkeypatch.setattr(connections, "store", lambda: vault)
     with app.db() as c:
-        payload = {"host": host, "token": "example-credential"}
+        if host.startswith("http://"):
+            assert connections.register(
+                c, {"address": host + "/", "allow_http": True}
+            ) == {"host": host}
+        payload = {"host": host, "token": "example-credential", "allow_http": True}
         a = connections.connect(c, payload)
         assert connections.connect(c, payload)["id"] == a["id"]
         vault.set_password.assert_called_with("CipherAtlas", a["id"], payload["token"])
         vault.get_password.return_value = payload["token"]
         repo = connections.repos(c, {"id": a["id"], "page": 2}, app.check)["items"][0]
-        assert repo["url"].startswith("https://" + host + "/group/")
+        assert repo["url"].startswith(origin + "/group/")
         with pytest.raises(ValueError):
             connections.account(c, a["id"], "https://elsewhere.example/test/project")
         jobs.schedule(c, repo["url"], "", a["id"], 15, 100)
@@ -86,8 +105,10 @@ def test_rejected_connection(status, monkeypatch):
         "Client",
         lambda **k: real_client(transport=httpx.MockTransport(reject), **k),
     )
-    with app.db() as c, pytest.raises(ValueError):
+    with app.db() as c, pytest.raises(ValueError) as error:
         connections.connect(c, {"host": "gitlab.com", "token": "test"})
+    if status in (401, 403):
+        assert f"https://gitlab.com 返回 {status}" in str(error.value)
     assert not app.query("/api/settings")["accounts"]
 
 
@@ -211,7 +232,6 @@ def test_http_requires_matching_origin(monkeypatch):
 @pytest.mark.parametrize(
     "origin",
     [
-        "http://203.0.113.12",
         "http://169.254.169.254",
         "http://host:0",
         "http://gitlab.com:8080",
@@ -224,19 +244,3 @@ def test_http_requires_matching_origin(monkeypatch):
 def test_http_reject_invalid_sites(origin):
     with app.db() as c, pytest.raises(ValueError):
         connections.register(c, {"address": origin, "allow_http": True})
-
-
-def test_http_rechecks_dns(monkeypatch):
-    host = "http://lab.example.invalid"
-    monkeypatch.setenv("CG_GITLAB_HOST", host)
-    monkeypatch.setattr(
-        connections.socket,
-        "getaddrinfo",
-        lambda *a: [
-            (None, None, None, None, (ip, 80)) for ip in ("10.0.0.2", "203.0.113.8")
-        ],
-    )
-    with app.db() as c, pytest.raises(ValueError, match="内网"):
-        connections.request(host, "fixture", "user", c)
-    with pytest.raises(ValueError, match="内网"):
-        app.clone(host + "/team/project", "", "fixture", app.ROOT / "clone")

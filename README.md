@@ -50,9 +50,9 @@ https://github.com/pallets/werkzeug main
 
 关闭浏览器后定时扫描仍会运行。按 Ctrl+C 停止服务，调度随之暂停。更换端口可执行 `CG_PORT=8877 ./run.sh`。令牌权限、定时任务和导出选项见[使用说明](console/使用说明.md)。
 
-## 接入内网 GitLab
+## 接入自建 GitLab
 
-在「托管连接」中点击「添加自建 GitLab」，填写站点根地址和端口，例如 `http://gitlab.intra:8080`。站点地址仅存本机。选择站点并验证只读令牌后，可批量导入私有项目并定期扫描。HTTP 会明文传输令牌和源码，仅限可信内网 IPv4 或解析到内网的域名。请优先使用 HTTPS。详见[自建 GitLab](console/使用说明.md#自建-gitlab)。
+在「托管连接」中点击「添加自建 GitLab」，填写站点根地址和端口，例如 `http://gitlab.intra:8080`。站点地址仅存本机。核对「令牌接收站点」并验证只读令牌后，可批量导入私有项目并定期扫描。自建 GitLab 支持 HTTP 域名和 IPv4 地址，无需解析到私网。HTTP 会明文传输令牌和源码，请优先使用 HTTPS。详见[自建 GitLab](console/使用说明.md#自建-gitlab)。
 
 ## 使用边界
 

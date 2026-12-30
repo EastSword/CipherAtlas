@@ -284,11 +284,38 @@ def test_private_gitlab_site(local):
     app.init()
     assert address in local.get("settings").json()["sites"]
     assert (
-        local.post("connect", json={"host": address, "token": "fixture"}).status_code
+        local.post(
+            "connect", json={"host": address, "target": address, "token": "fixture"}
+        ).status_code
         == 400
     )
     assert local.post("unsite", json={"host": address}).is_success
     assert address not in local.get("settings").json()["hosts"]
     assert local.post("batch", json={"url": address + "/team/pkg"}).status_code == 400
     events = local.get("audit/0").json()
-    assert sum(r["target"] == address for r in events) == 2
+    assert sum(r["target"] == address and r["result"] == "成功" for r in events) == 2
+
+
+def test_connect_requires_displayed_site(local, monkeypatch):
+    initialize(local)
+
+    def unexpected_request(*args):
+        pytest.fail("A mismatched target must never reach the provider")
+
+    monkeypatch.setattr(app.connections, "request", unexpected_request)
+    payload = {"host": "gitlab.com", "token": "test-only-placeholder"}
+    for data in (payload, {**payload, "target": "http://lab.example.invalid"}):
+        response = local.post("connect", json=data)
+        assert (
+            response.status_code == 400
+            and "未向托管平台发送令牌" in response.json()["error"]
+        )
+    events = local.get("audit/0").json()
+    assert (
+        sum(
+            r["target"] == "https://gitlab.com" and r["result"] == "失败"
+            for r in events
+        )
+        == 2
+    )
+    assert payload["token"] not in json.dumps(events)

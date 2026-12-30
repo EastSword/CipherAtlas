@@ -377,7 +377,7 @@
         /></label>
         <label>扫描频率<select name="minutes"></select></label>
         <p class="hint">
-          勾选仓库与粘贴地址将合并去重，每批最多 500 项。内网 HTTP
+          勾选仓库与粘贴地址将合并去重，每批最多 500 项。HTTP
           地址需先在「管理连接」添加自建 GitLab。
         </p>
         <div class="row">
@@ -400,44 +400,49 @@
               placeholder="http://gitlab.intra:8080"
           /></label>
           <p class="hint">
-            仅填写协议、主机和端口。HTTP 限内网 IPv4
-            或指向内网的域名，添加站点时不需要令牌。
+            仅填写协议、主机和端口。先添加站点，再为该站点填写令牌。
           </p>
           <label id="siteWarning" class="httpWarning" hidden
             ><input type="checkbox" name="allow_http" />我了解 HTTP
-            不加密传输，网络中的其他人可能看到令牌和源码。仅在可信内网启用。</label
+            不加密传输，网络中的其他人可能看到令牌和源码。</label
           >
-          <div class="row"><button class="plain">添加站点</button></div>
+          <div class="row">
+            <button type="button" id="cancelSite" class="plain">取消</button
+            ><button>添加并选用此站点</button>
+          </div>
         </form>
         <div id="sites"></div>
       </details>
+      <div id="linked"></div>
       <form id="auth">
-        <p class="hint">
-          通过 API
-          验证身份，令牌仅保存在本机系统钥匙串。可重新提交同一账号的令牌来更新连接。
+        <label>托管平台<select name="host" required></select></label>
+        <p class="hint" id="chooseHost">
+          请先选择令牌签发站点。公司自建的 GitLab 请使用上方「添加自建
+          GitLab」。
         </p>
-        <div id="linked"></div>
-        <label>托管平台<select name="host"></select></label>
-        <label
-          >个人访问令牌<input
-            name="token"
-            type="password"
-            required
-            autocomplete="off"
-        /></label>
-        <p id="scopeHelp" class="hint"></p>
-        <label id="tokenWarning" class="httpWarning" hidden
-          ><input type="checkbox" name="allow_http" />允许向所选内网 GitLab
-          明文发送此令牌，包括后续定时扫描。建议使用专用的短期只读令牌。</label
-        >
-        <button type="button" class="plain" id="gh">
-          使用本机 GitHub CLI 登录
-        </button>
-        <div class="row">
-          <button class="plain cancel" type="button">关闭</button
-          ><button>验证并保存</button>
-        </div>
+        <fieldset id="credentials" hidden disabled>
+          <div id="targetBox">令牌接收站点 <code id="targetHost"></code></div>
+          <p id="scopeHelp" class="hint"></p>
+          <label
+            >个人访问令牌<input
+              name="token"
+              type="password"
+              required
+              autocomplete="off"
+          /></label>
+          <label id="tokenWarning" class="httpWarning" hidden>
+            <input type="checkbox" name="allow_http" />我确认向上方 HTTP
+            站点发送令牌。令牌和源码将明文传输，包括后续定时扫描。
+          </label>
+          <button type="button" class="plain" id="gh">
+            使用本机 GitHub CLI 登录
+          </button>
+        </fieldset>
       </form>
+      <div class="row">
+        <button class="plain cancel" type="button">关闭</button>
+        <button id="saveConnection" form="auth" disabled>验证并保存</button>
+      </div>
     </dialog>
     <dialog id="schedule">
       <form id="plan">

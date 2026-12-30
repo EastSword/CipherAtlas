@@ -112,19 +112,7 @@ def clone(url, ref, token, dest):
     }
     transport = []
     if p.scheme == "http":
-        ip = connections.private_target("http://" + p.netloc)
         transport = ["-c", "http.proxy="]
-        if p.hostname != ip:
-            supported = (
-                subprocess.check_output(["git", "help", "--config"], env=env)
-                .lower()
-                .splitlines()
-            )
-            if b"http.curloptresolve" not in supported:
-                raise ValueError(
-                    "当前 Git 不支持绑定内网域名，请升级 Git 或使用内网 IP"
-                )
-            transport += ["-c", f"http.curloptResolve={p.hostname}:{p.port or 80}:{ip}"]
     else:
         proxy = subprocess.run(
             ["git", "config", "--global", "--get-urlmatch", "http.proxy", url],
@@ -466,6 +454,7 @@ class Handler(BaseHTTPRequestHandler):
         ):
             return self.reply({}, 403)
         actor = "访客"
+        audit_target = ""
         action = self.path.removeprefix("/api/")
         if not self.path.startswith("/api/") or action not in {
             "setup",
@@ -563,6 +552,16 @@ class Handler(BaseHTTPRequestHandler):
                         connections.origin(output["host"]),
                     )
                 elif action == "connect":
+                    host = x["host"]
+                    if host not in connections.hosts(c):
+                        raise ValueError("请先添加并选择托管站点")
+                    audit_target = connections.origin(host)
+                    # Reject stale clients that could submit to a different dropdown
+                    # target while the user was still editing the self-hosted URL.
+                    if x.get("kind", "pat") != "gh" and x.get("target") != audit_target:
+                        raise ValueError(
+                            "请刷新页面并核对令牌接收站点，本次未向托管平台发送令牌"
+                        )
                     output = connections.connect(c, x)
                     access.audit(
                         c,
@@ -610,7 +609,7 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(output)
         except Exception as err:  # noqa: BLE001 - sanitize errors at the HTTP boundary
             with db() as c:
-                access.audit(c, actor, action, "", "失败")
+                access.audit(c, actor, action, audit_target, "失败")
             if isinstance(
                 err, (KeyError, TypeError, AttributeError, ValueError, OverflowError)
             ):

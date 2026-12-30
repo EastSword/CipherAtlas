@@ -4,7 +4,6 @@ import ipaddress
 import json
 import os
 import re
-import socket
 import subprocess
 import uuid
 from urllib.parse import urlencode, urlsplit
@@ -46,6 +45,15 @@ def site_key(address):
         raise ValueError("端口应为 1 至 65535") from None
     if port == 0:
         raise ValueError("端口应为 1 至 65535")
+    # Never treat the cloud metadata link-local range as a hosting service.
+    try:
+        address_ip = ipaddress.ip_address(hostname)
+    except ValueError:
+        address_ip = None
+    if address_ip and (
+        address_ip.is_link_local or address_ip.is_multicast or address_ip.is_unspecified
+    ):
+        raise ValueError("请填写有效的 GitLab 站点地址")
     if p.scheme == "http" and hostname in {GITHUB, "gitlab.com", "api.github.com"}:
         raise ValueError("公共托管平台只允许 HTTPS")
     if port and port != (80 if p.scheme == "http" else 443):
@@ -77,35 +85,12 @@ def hosts(c=None):
     return values
 
 
-INTRANET = tuple(
-    ipaddress.ip_network(net)
-    for net in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "127.0.0.0/8")
-)
-
-
-def private_target(host):
-    """Resolve once per operation and connect to the checked IPv4 address directly."""
-    p = urlsplit(host)
-    try:
-        answers = socket.getaddrinfo(
-            p.hostname, p.port or 80, socket.AF_INET, socket.SOCK_STREAM
-        )
-    except OSError:
-        raise ValueError("无法解析内网 GitLab，请检查域名、内网或 VPN") from None
-    addresses = [ipaddress.ip_address(a[4][0]) for a in answers]
-    if not addresses or any(not any(ip in net for net in INTRANET) for ip in addresses):
-        raise ValueError("HTTP 只允许内网 IPv4 或回环地址，公网请使用 HTTPS")
-    return str(addresses[0])
-
-
 def register(c, x):
     host = site_key(x["address"])
     if host in defaults():
         raise ValueError("此站点已在托管平台列表中")
-    if host.startswith("http://"):
-        if x.get("allow_http") is not True:
-            raise ValueError("请确认 HTTP 明文传输风险")
-        private_target(host)
+    if host.startswith("http://") and x.get("allow_http") is not True:
+        raise ValueError("请确认 HTTP 明文传输风险")
     c.execute("INSERT OR IGNORE INTO gitlab_sites(host) VALUES(?)", (host,))
     return {"host": host}
 
@@ -172,19 +157,20 @@ def request(host, token, route, c):
         else:
             url = origin(host) + "/api/v4/" + route
             headers = {"PRIVATE-TOKEN": token}
-            if host.startswith("http://"):
-                ip = private_target(host)
-                target = urlsplit(host)
-                url = f"http://{ip}:{target.port or 80}/api/v4/" + route
-                headers["Host"] = target.netloc
         with httpx.Client(
             timeout=20, follow_redirects=False, trust_env=not host.startswith("http://")
         ) as client:
             response = client.get(url, headers=headers)
             if response.is_redirect:
                 raise ValueError("站点返回重定向，请改用 GitLab 最终根地址")
-            if response.status_code in (401, 403):
-                raise ValueError("令牌失效或权限不足，请检查 API 读取权限与组织授权")
+            if response.status_code == 401:
+                raise ValueError(
+                    f"{origin(host)} 返回 401，请核对令牌是否由该站点签发、是否过期或已撤销"
+                )
+            if response.status_code == 403:
+                raise ValueError(
+                    f"{origin(host)} 返回 403，请检查账号状态、令牌权限和组织访问策略"
+                )
             if response.status_code == 429:
                 raise ValueError("平台限流，请稍后再试")
             response.raise_for_status()
@@ -196,7 +182,9 @@ def request(host, token, route, c):
         UnicodeError,
         json.JSONDecodeError,
     ):
-        raise ValueError("未能访问托管平台，请检查网络、登录状态及 API 权限") from None
+        raise ValueError(
+            f"未能访问 {origin(host)}，请检查网络、站点根地址及 API 服务"
+        ) from None
 
 
 def connect(c, x):

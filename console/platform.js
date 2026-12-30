@@ -52,8 +52,39 @@ function httpWarning(sel, enabled) {
   box.required = enabled;
 }
 const siteAddress = field("#siteForm", "address");
-siteAddress.oninput = () =>
+function editSite() {
+  const editing = $("#siteManager").open || !!siteAddress.value.trim();
+  $("#auth").hidden = $("#saveConnection").hidden = editing;
+  if (editing) {
+    field("#auth", "host").value = "";
+    $("#targetHost").textContent = "";
+    field("#auth", "token").value = "";
+    httpWarning("#tokenWarning", false);
+    $("#credentials").disabled = true;
+    $("#saveConnection").disabled = true;
+  }
+}
+function resetSite() {
+  $("#siteForm").reset();
+  httpWarning("#siteWarning", false);
+  $("#siteManager").open = false;
+  editSite();
+}
+$("#siteManager").ontoggle = () => {
+  if (!$("#siteManager").open) {
+    if ($("#auth").hidden) {
+      resetSite();
+      field("#auth", "host").onchange?.();
+    }
+  } else editSite();
+};
+$("#cancelSite").onclick = () => {
+  $("#siteManager").open = false;
+};
+siteAddress.oninput = () => {
+  editSite();
   httpWarning("#siteWarning", /^http:\/\//i.test(siteAddress.value.trim()));
+};
 $("#siteForm").onsubmit = (e) => {
   e.preventDefault();
   const x = values(e);
@@ -62,20 +93,31 @@ $("#siteForm").onsubmit = (e) => {
       address: x.address,
       allow_http: x.allow_http === "on",
     });
-    $("#siteForm").reset();
-    siteAddress.oninput();
-    $("#siteManager").open = false;
     await manage(added.host);
+    resetSite();
+    field("#auth", "host").onchange();
+    field("#auth", "token").focus();
   });
 };
 async function manage(selected) {
   const data = await info(),
     host = field("#auth", "host");
-  options(
-    host,
-    data.hosts.map((h) => [h.startsWith("http://") ? h + " · 明文" : h, h]),
+  options(host, [
+    ["请选择托管平台", ""],
+    ...data.hosts.map((h) => [
+      h === "gitlab.com"
+        ? "GitLab.com（官方云服务）"
+        : h === "github.com"
+          ? "GitHub.com"
+          : endpoint(h) + (h.startsWith("http://") ? " · 明文" : ""),
+      h,
+    ]),
+  ]);
+  const custom = data.hosts.filter(
+    (h) => !["github.com", "gitlab.com"].includes(h),
   );
   if (data.hosts.includes(selected)) host.value = selected;
+  else if (custom.length === 1) host.value = custom[0];
   $("#sites").replaceChildren(
     ...data.sites.map((site) => {
       const row = el("div", null, "row item");
@@ -94,12 +136,20 @@ async function manage(selected) {
   );
   host.onchange = () => {
     field("#auth", "token").value = "";
+    const ready =
+      !!host.value && !$("#siteManager").open && !siteAddress.value.trim();
+    $("#chooseHost").hidden = ready;
+    $("#credentials").hidden = $("#credentials").disabled = !ready;
+    $("#saveConnection").disabled = !ready;
+    $("#targetHost").textContent = ready ? endpoint(host.value) : "";
     httpWarning("#tokenWarning", host.value.startsWith("http://"));
     const github = host.value === "github.com";
     $("#gh").hidden = !github || !data.gh;
     $("#scopeHelp").textContent = github
       ? "选择需要访问的仓库，授予 Contents 只读权限。"
-      : "使用具备 read_api 和 read_repository 权限的 GitLab 个人令牌。";
+      : host.value === "gitlab.com"
+        ? "仅限 GitLab.com 签发的令牌。公司自建 GitLab 请在上方添加站点，切勿在此输入公司令牌。"
+        : "需具备 read_api 和 read_repository 权限。验证成功后将令牌保存到本机系统钥匙串。";
   };
   host.onchange();
   $("#linked").replaceChildren();
@@ -129,9 +179,7 @@ async function manage(selected) {
 let lastConnection = "";
 $("#connect").onclose = async () => {
   $("#auth").reset();
-  $("#siteForm").reset();
-  siteAddress.oninput();
-  $("#siteManager").open = false;
+  resetSite();
   if ($("#import").open) {
     const selector = field("#new", "account");
     accounts(await info(), selector, lastConnection || selector.value);
@@ -141,8 +189,21 @@ $("#connect").onclose = async () => {
 };
 async function connect(kind, b) {
   const token = field("#auth", "token");
+  const host = field("#auth", "host").value;
+  const target = $("#targetHost").textContent;
+  if (
+    !host ||
+    $("#siteManager").open ||
+    siteAddress.value.trim() ||
+    $("#credentials").disabled ||
+    target !== endpoint(host)
+  ) {
+    token.value = "";
+    return alert("请先完成站点添加并核对令牌接收站点");
+  }
   const body = {
-    host: field("#auth", "host").value,
+    host,
+    target,
     kind,
     token: kind === "pat" ? token.value : "",
     allow_http: field("#auth", "allow_http").checked,
@@ -151,7 +212,7 @@ async function connect(kind, b) {
   await busy(b, async () => {
     const a = await api("connect", body);
     lastConnection = a.id;
-    await manage();
+    await manage(a.host);
     if ($("#import").open) $("#connect").close();
   });
 }
