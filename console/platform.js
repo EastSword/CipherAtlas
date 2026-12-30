@@ -26,26 +26,75 @@ async function busy(b, fn) {
     b.disabled = false;
   }
 }
-function accounts(data, control, value, host) {
+const endpoint = (h) => (h.startsWith("http://") ? h : "https://" + h);
+function accounts(data, control, value, origin) {
   options(control, [
     ["公开仓库", ""],
     ...data.accounts
-      .filter((a) => !host || host === a.host)
+      .filter(
+        (a) =>
+          data.hosts.includes(a.host) &&
+          (!origin || origin === endpoint(a.host)),
+      )
       .map((a) => [
         a.host + " / " + a.login + (a.kind === "gh" ? " · CLI" : ""),
         a.id,
       ]),
   ]);
-  if (data.accounts.some((a) => a.id === value)) control.value = value;
+  if ([...control.options].some((o) => o.value === value))
+    control.value = value;
 }
-async function manage() {
+function httpWarning(sel, enabled) {
+  const row = $(sel),
+    box = row.querySelector("input");
+  row.hidden = !enabled;
+  box.checked = false;
+  box.required = enabled;
+}
+const siteAddress = field("#siteForm", "address");
+siteAddress.oninput = () =>
+  httpWarning("#siteWarning", /^http:\/\//i.test(siteAddress.value.trim()));
+$("#siteForm").onsubmit = (e) => {
+  e.preventDefault();
+  const x = values(e);
+  busy(e.submitter, async () => {
+    const added = await api("site", {
+      address: x.address,
+      allow_http: x.allow_http === "on",
+    });
+    $("#siteForm").reset();
+    siteAddress.oninput();
+    $("#siteManager").open = false;
+    await manage(added.host);
+  });
+};
+async function manage(selected) {
   const data = await info(),
     host = field("#auth", "host");
   options(
     host,
-    data.hosts.map((h) => [h, h]),
+    data.hosts.map((h) => [h.startsWith("http://") ? h + " · 明文" : h, h]),
+  );
+  if (data.hosts.includes(selected)) host.value = selected;
+  $("#sites").replaceChildren(
+    ...data.sites.map((site) => {
+      const row = el("div", null, "row item");
+      row.append(
+        el("span", endpoint(site), "grow"),
+        button("移除站点", (e) =>
+          busy(e.currentTarget, async () => {
+            if (!confirm("移除此站点？已有的扫描历史会保留。")) return;
+            await api("unsite", { host: site });
+            await manage();
+          }),
+        ),
+      );
+      return row;
+    }),
   );
   host.onchange = () => {
+    field("#auth", "token").value = "";
+    httpWarning("#tokenWarning", host.value.startsWith("http://"));
     const github = host.value === "github.com";
     $("#gh").hidden = !github || !data.gh;
     $("#scopeHelp").textContent = github
@@ -80,6 +129,9 @@ async function manage() {
 let lastConnection = "";
 $("#connect").onclose = async () => {
   $("#auth").reset();
+  $("#siteForm").reset();
+  siteAddress.oninput();
+  $("#siteManager").open = false;
   if ($("#import").open) {
     const selector = field("#new", "account");
     accounts(await info(), selector, lastConnection || selector.value);
@@ -93,6 +145,7 @@ async function connect(kind, b) {
     host: field("#auth", "host").value,
     kind,
     token: kind === "pat" ? token.value : "",
+    allow_http: field("#auth", "allow_http").checked,
   };
   token.value = "";
   await busy(b, async () => {
@@ -222,10 +275,20 @@ $("#new").onsubmit = (e) => {
     items.push({ url, ref });
   }
   if (!items.length) return alert("请至少选择一个仓库或填写一个地址");
+  const httpItem = items.find((i) => /^http:\/\//i.test(i.url));
+  const allowHttp = Boolean(httpItem && x.token.trim());
+  if (
+    allowHttp &&
+    !confirm(
+      "此临时令牌和仓库内容将通过 HTTP 明文传输。仅在可信内网使用，确认继续？",
+    )
+  )
+    return;
   field("#new", "token").value = "";
   busy(e.submitter, async () => {
     const result = await api("batch", {
       items,
+      allow_http: allowHttp,
       org: Number(x.org),
       account: x.account,
       token: x.token,
@@ -246,7 +309,7 @@ async function plan(r) {
     data,
     field("#plan", "account"),
     entry?.account ?? r.account,
-    new URL(r.url).host,
+    new URL(r.url).origin,
   );
   const minutes = field("#plan", "minutes");
   options(minutes, [["停用", 0], ...periods.map(([v, n]) => [n, v])]);

@@ -364,7 +364,7 @@
           </div>
         </div>
         <label
-          >仓库 HTTPS 地址 · 每行一个，可在地址后空一格指定分支或标签<textarea
+          >仓库地址 · 每行一个，可在地址后空一格指定分支或标签<textarea
             name="urls"
             placeholder="https://github.com/pallets/werkzeug 3.1.9&#10;https://github.com/pallets/werkzeug main"
           ></textarea>
@@ -377,8 +377,8 @@
         /></label>
         <label>扫描频率<select name="minutes"></select></label>
         <p class="hint">
-          勾选仓库与粘贴地址将合并去重，每批最多 500
-          项。默认分支可留空。只导入有权访问的项目。
+          勾选仓库与粘贴地址将合并去重，每批最多 500 项。内网 HTTP
+          地址需先在「管理连接」添加自建 GitLab。
         </p>
         <div class="row">
           <button class="plain cancel" type="button">取消</button
@@ -387,8 +387,31 @@
       </form>
     </dialog>
     <dialog id="connect">
+      <h2>托管连接</h2>
+      <details id="siteManager">
+        <summary>添加自建 GitLab</summary>
+        <form id="siteForm">
+          <label
+            >GitLab 根地址<input
+              name="address"
+              type="url"
+              autocomplete="off"
+              required
+              placeholder="http://gitlab.intra:8080"
+          /></label>
+          <p class="hint">
+            仅填写协议、主机和端口。HTTP 限内网 IPv4
+            或指向内网的域名，添加站点时不需要令牌。
+          </p>
+          <label id="siteWarning" class="httpWarning" hidden
+            ><input type="checkbox" name="allow_http" />我了解 HTTP
+            不加密传输，网络中的其他人可能看到令牌和源码。仅在可信内网启用。</label
+          >
+          <div class="row"><button class="plain">添加站点</button></div>
+        </form>
+        <div id="sites"></div>
+      </details>
       <form id="auth">
-        <h2>托管连接</h2>
         <p class="hint">
           通过 API
           验证身份，令牌仅保存在本机系统钥匙串。可重新提交同一账号的令牌来更新连接。
@@ -403,6 +426,10 @@
             autocomplete="off"
         /></label>
         <p id="scopeHelp" class="hint"></p>
+        <label id="tokenWarning" class="httpWarning" hidden
+          ><input type="checkbox" name="allow_http" />允许向所选内网 GitLab
+          明文发送此令牌，包括后续定时扫描。建议使用专用的短期只读令牌。</label
+        >
         <button type="button" class="plain" id="gh">
           使用本机 GitHub CLI 登录
         </button>

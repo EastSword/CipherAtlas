@@ -62,50 +62,80 @@ def init():
     inventory.cleanup(db, ROOT)
 
 
-def check(url, ref):
+def check(url, ref, c=None):
     if len(url) > 500 or any(ord(ch) < 32 for ch in url):
         raise ValueError("无效的地址")
     p = urlsplit(url)
     if (
-        p.scheme != "https"
+        p.scheme not in {"http", "https"}
+        or not p.netloc
         or p.query
         or p.fragment
-        or p.netloc not in connections.hosts()
-        or not re.fullmatch(r"[A-Za-z0-9.-]+(?::[0-9]+)?", p.netloc)
+        or "?" in url
+        or "#" in url
     ):
-        raise ValueError("请使用受支持站点的 HTTPS 仓库地址，地址中不能包含凭据")
+        raise ValueError("请填写已配置的仓库根地址，不含凭据、参数或片段")
+    host = connections.site_key(p.scheme + "://" + p.netloc)
+    if c is None:
+        with db() as local:
+            trusted = connections.hosts(local)
+    else:
+        trusted = connections.hosts(c)
+    if host not in trusted:
+        raise ValueError("请先在「托管连接」添加自建 GitLab，协议、主机和端口必须一致")
     parts = p.path.strip("/").removesuffix(".git").split("/")
     if (
         len(parts) < 2
-        or (p.netloc == "github.com" and len(parts) != 2)
+        or (host == "github.com" and len(parts) != 2)
         or any(not re.fullmatch(r"[\w.][\w.-]*", s) or s in (".", "..") for s in parts)
     ):
         raise ValueError("请填写仓库根地址")
     if ref and (not re.fullmatch(r"[\w][\w./-]{0,180}", ref) or ".." in ref):
         raise ValueError("分支或标签格式错误")
-    return "https://" + p.netloc + "/" + "/".join(parts)
+    return connections.origin(host) + "/" + "/".join(parts)
 
 
 def clone(url, ref, token, dest):
+    if check(url, ref) != url:
+        raise ValueError("请使用已配置的仓库地址")
+    p = urlsplit(url)
+    if token is connections.CLI and p.netloc != connections.GITHUB:
+        raise ValueError("GitHub CLI 只能访问 github.com")
     env = {
         "PATH": os.environ["PATH"],
         "HOME": str(ROOT),
         "GIT_CONFIG_GLOBAL": os.devnull,
         "GIT_CONFIG_NOSYSTEM": "1",
         "GIT_TERMINAL_PROMPT": "0",
-        "GIT_ALLOW_PROTOCOL": "https",
+        "GIT_ALLOW_PROTOCOL": p.scheme,
         "LC_ALL": "C",
     }
-    proxy = subprocess.run(
-        ["git", "config", "--global", "--get-urlmatch", "http.proxy", url],
-        capture_output=True,
-        check=False,
-        text=True,
-    ).stdout.strip()
-    if os.getenv("GIT_SSL_CAINFO"):
-        env["GIT_SSL_CAINFO"] = os.environ["GIT_SSL_CAINFO"]
-    if proxy:
-        env["HTTPS_PROXY"] = proxy
+    transport = []
+    if p.scheme == "http":
+        ip = connections.private_target("http://" + p.netloc)
+        transport = ["-c", "http.proxy="]
+        if p.hostname != ip:
+            supported = (
+                subprocess.check_output(["git", "help", "--config"], env=env)
+                .lower()
+                .splitlines()
+            )
+            if b"http.curloptresolve" not in supported:
+                raise ValueError(
+                    "当前 Git 不支持绑定内网域名，请升级 Git 或使用内网 IP"
+                )
+            transport += ["-c", f"http.curloptResolve={p.hostname}:{p.port or 80}:{ip}"]
+    else:
+        proxy = subprocess.run(
+            ["git", "config", "--global", "--get-urlmatch", "http.proxy", url],
+            capture_output=True,
+            check=False,
+            text=True,
+        ).stdout.strip()
+        if os.getenv("GIT_SSL_CAINFO"):
+            env["GIT_SSL_CAINFO"] = os.environ["GIT_SSL_CAINFO"]
+        if proxy:
+            env["HTTPS_PROXY"] = proxy
     helper = "credential.helper="
     if token is connections.CLI:
         helper = "credential.helper=!gh auth git-credential"
@@ -131,6 +161,7 @@ def clone(url, ref, token, dest):
         "http.followRedirects=false",
         "-c",
         "core.hooksPath=/dev/null",
+        *transport,
         "clone",
         "--quiet",
         "--depth=1",
@@ -300,7 +331,11 @@ def query(route):
             ]
         if route == "/api/settings":
             return {
-                "hosts": connections.hosts(),
+                "hosts": connections.hosts(c),
+                "sites": [
+                    r[0]
+                    for r in c.execute("SELECT host FROM gitlab_sites ORDER BY host")
+                ],
                 "gh": bool(shutil.which("gh")),
                 "accounts": [dict(r) for r in c.execute("SELECT * FROM accounts")],
                 "schedules": [
@@ -452,6 +487,8 @@ class Handler(BaseHTTPRequestHandler):
             "connect",
             "repos",
             "forget",
+            "site",
+            "unsite",
         }:
             return self.reply({}, 404)
         try:
@@ -513,6 +550,18 @@ class Handler(BaseHTTPRequestHandler):
                     output = {}
                 elif action in {"scan", "batch", "schedule"}:
                     output = jobs.submit(c, x, check, action == "schedule", actor)
+                elif action in {"site", "unsite"}:
+                    output = (
+                        connections.register(c, x)
+                        if action == "site"
+                        else connections.unregister(c, x)
+                    )
+                    access.audit(
+                        c,
+                        actor,
+                        "添加 GitLab 站点" if action == "site" else "移除 GitLab 站点",
+                        connections.origin(output["host"]),
+                    )
                 elif action == "connect":
                     output = connections.connect(c, x)
                     access.audit(
@@ -530,7 +579,9 @@ class Handler(BaseHTTPRequestHandler):
                         connections.account(c, x["id"])["host"],
                     )
                 elif action == "forget":
-                    a = connections.account(c, x["id"])
+                    a = c.execute(
+                        "SELECT * FROM accounts WHERE id=?", (x["id"],)
+                    ).fetchone()
                     output = connections.forget(c, x["id"])
                     access.audit(
                         c, actor, "移除托管连接", a["host"] + " · " + a["login"]

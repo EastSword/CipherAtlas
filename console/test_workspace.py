@@ -92,7 +92,16 @@ def test_session_and_permissions(local):
     assert local.get("orgs").is_success
     assert local.get("settings").status_code == 403
     assert local.get("audit/0").status_code == 403
-    for route in ("org", "move", "rule", "delete", "batch", "connect"):
+    for route in (
+        "org",
+        "move",
+        "rule",
+        "delete",
+        "batch",
+        "connect",
+        "site",
+        "unsite",
+    ):
         assert local.post(route, json={}).status_code == 403
     new = secrets.token_urlsafe(24)
     assert local.post("password", json={**person, "new": new}).is_success
@@ -261,3 +270,25 @@ def test_only_one_first_admin(local):
             c.execute("SELECT count(*) FROM users WHERE role='admin'").fetchone()[0]
             == 1
         )
+
+
+def test_private_gitlab_site(local):
+    initialize(local)
+    address = "http://192.168.12.7:8080"
+    payload = {"address": address}
+    assert local.post("site", json=payload).status_code == 400
+    assert local.post("site", json={**payload, "allow_http": True}).json() == {
+        "host": address
+    }
+    assert address in local.get("settings").json()["hosts"]
+    app.init()
+    assert address in local.get("settings").json()["sites"]
+    assert (
+        local.post("connect", json={"host": address, "token": "fixture"}).status_code
+        == 400
+    )
+    assert local.post("unsite", json={"host": address}).is_success
+    assert address not in local.get("settings").json()["hosts"]
+    assert local.post("batch", json={"url": address + "/team/pkg"}).status_code == 400
+    events = local.get("audit/0").json()
+    assert sum(r["target"] == address for r in events) == 2

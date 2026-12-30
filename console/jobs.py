@@ -19,6 +19,7 @@ ENGINE = "cg-1.3.0+atlas.3"
 
 def init(c):
     c.executescript("""
+    CREATE TABLE IF NOT EXISTS gitlab_sites(host TEXT PRIMARY KEY);
     CREATE TABLE IF NOT EXISTS accounts(id TEXT PRIMARY KEY,host TEXT,login TEXT,kind TEXT, UNIQUE(host,login,kind));
     CREATE TABLE IF NOT EXISTS schedules(url TEXT, ref TEXT, account TEXT, minutes INTEGER, due INTEGER, PRIMARY KEY(url,ref));
     """)
@@ -83,11 +84,17 @@ def submit(c, x, check, plan_only=False, actor="本机"):
     urls = {}
     for item in items:
         ref = item.get("ref", "").strip()
-        url = check(item["url"].strip(), ref)
+        url = check(item["url"].strip(), ref, c)
         if uid and not once:
             connections.account(c, uid, url)
         urls[(url, ref)] = None
-    if once and len({urlsplit(u).netloc for u, _ in urls}) != 1:
+    if (
+        once
+        and any(u.startswith("http://") for u, _ in urls)
+        and x.get("allow_http") is not True
+    ):
+        raise ValueError("HTTP 临时令牌需要确认明文传输风险")
+    if once and len({(urlsplit(u).scheme, urlsplit(u).netloc) for u, _ in urls}) != 1:
         raise ValueError("临时令牌不可跨站点使用")
     new = []
     duplicate = []
@@ -138,7 +145,7 @@ def execute(r, db, check, scan):
         elif uid:
             with db() as c:
                 a = connections.account(c, uid, url)
-            token = connections.verify(a)
+                token = connections.verify(a, c)
         else:
             token = ""
         scan(r["id"], url, r["ref"], token)

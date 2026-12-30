@@ -1,4 +1,4 @@
-"""Exercise real HTTPS Git clone on loopback. No real provider or real credential."""
+"""Exercise real HTTP and HTTPS Git clone on loopback. No real provider or real credential."""
 
 import base64
 import json
@@ -18,11 +18,12 @@ import pytest
 import server as app
 
 
-def test_private_download(tmp_path, monkeypatch):
+@pytest.mark.parametrize("scheme", ["https", "http"])
+def test_private_download(tmp_path, monkeypatch, scheme):
     openssl = "/opt/homebrew/opt/openssl@3/bin/openssl"
     if not Path(openssl).exists():
         openssl = shutil.which("openssl")
-    if not openssl:
+    if scheme == "https" and not openssl:
         pytest.skip("HTTPS fixture needs OpenSSL")
 
     def run(*args):
@@ -30,24 +31,25 @@ def test_private_download(tmp_path, monkeypatch):
 
     cert = str(tmp_path / "cert.pem")
     key = str(tmp_path / "server.key")
-    run(
-        openssl,
-        "req",
-        "-x509",
-        "-newkey",
-        "rsa:2048",
-        "-nodes",
-        "-days",
-        "1",
-        "-subj",
-        "/CN=127.0.0.1",
-        "-addext",
-        "subjectAltName=IP:127.0.0.1",
-        "-keyout",
-        key,
-        "-out",
-        cert,
-    )
+    if scheme == "https":
+        run(
+            openssl,
+            "req",
+            "-x509",
+            "-newkey",
+            "rsa:2048",
+            "-nodes",
+            "-days",
+            "1",
+            "-subj",
+            "/CN=127.0.0.1",
+            "-addext",
+            "subjectAltName=IP:127.0.0.1",
+            "-keyout",
+            key,
+            "-out",
+            cert,
+        )
     run("git", "init", "-q", "checkout")
     (tmp_path / "checkout" / "inventory.py").write_text(
         "import hashlib\nhashlib.sha256(b'sample')\n"
@@ -129,28 +131,47 @@ def test_private_download(tmp_path, monkeypatch):
         do_POST = do_GET
 
     with ThreadingHTTPServer(("127.0.0.1", 0), Host) as server:
-        context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-        context.load_cert_chain(cert, key)
-        server.socket = context.wrap_socket(server.socket, server_side=True)
+        if scheme == "https":
+            context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            context.load_cert_chain(cert, key)
+            server.socket = context.wrap_socket(server.socket, server_side=True)
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         host = "127.0.0.1:" + str(server.server_port)
         vault = Mock()
         vault.get_password.return_value = credential
         monkeypatch.setattr(connections, "store", lambda: vault)
-        monkeypatch.setenv("CG_GITLAB_HOST", host)
-        monkeypatch.setenv("GIT_SSL_CAINFO", cert)
-        monkeypatch.setenv("SSL_CERT_FILE", cert)
-        monkeypatch.setenv("NO_PROXY", "127.0.0.1")
+        if scheme == "https":
+            monkeypatch.setenv("CG_GITLAB_HOST", host)
+            monkeypatch.setenv("GIT_SSL_CAINFO", cert)
+            monkeypatch.setenv("SSL_CERT_FILE", cert)
+            monkeypatch.setenv("NO_PROXY", "127.0.0.1")
+        else:
+            host = "http://localhost:" + str(server.server_port)
+            monkeypatch.delenv("CG_GITLAB_HOST", raising=False)
+            monkeypatch.setenv("HTTP_PROXY", "http://127.0.0.1:1")
+            monkeypatch.setenv("NO_PROXY", "")
         monkeypatch.setenv("CG_DATA", str(tmp_path))
         monkeypatch.setattr(app, "ROOT", tmp_path)
         try:
             app.init()
+            if scheme == "http":
+                with app.db() as c:
+                    connections.register(c, {"address": host, "allow_http": True})
+                app.init()
             with app.db() as c:
-                account = connections.connect(c, {"host": host, "token": credential})
+                account = connections.connect(
+                    c,
+                    {"host": host, "token": credential, "allow_http": scheme == "http"},
+                )
                 repos = connections.repos(c, account, app.check)["items"]
             with app.db() as c:
-                jobs.submit(c, {"account": account["id"], "items": repos}, app.check)
+                assert repos[0]["url"] == connections.origin(host) + "/group/sample"
+                jobs.submit(
+                    c,
+                    {"account": account["id"], "items": repos, "minutes": 15},
+                    app.check,
+                )
             with app.db() as c:
                 r = jobs.tick(c, 100)
             jobs.execute(r, app.db, app.check, app.scan)
@@ -158,6 +179,14 @@ def test_private_download(tmp_path, monkeypatch):
             assert app.query("/api/run/1")[0]["alg"] == "SHA-256"
             assert credential not in (tmp_path / "1/.git/config").read_text()
             assert credential.encode() not in (tmp_path / "catalog.sqlite").read_bytes()
+            if scheme == "http":
+                with app.db() as c:
+                    scheduled = jobs.tick(
+                        c, c.execute("SELECT due FROM schedules").fetchone()[0]
+                    )
+                assert scheduled["origin"] == "定时"
+                jobs.execute(scheduled, app.db, app.check, app.scan)
+                assert app.query("/api/run/2")[0]["alg"] == "SHA-256"
         finally:
             server.shutdown()
             thread.join()

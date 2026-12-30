@@ -168,3 +168,75 @@ def test_diff_keeps_duplicates_and_ignores_edits():
         for other in [1, 3, 4, 42]:
             with pytest.raises(ValueError):
                 compare.compare(c, 1, other)
+
+
+def test_http_requires_matching_origin(monkeypatch):
+    http = "http://10.0.1.21:8080"
+    https = "https://10.0.1.21:8080"
+    with app.db() as c:
+        for address in [http, https]:
+            connections.register(c, {"address": address, "allow_http": True})
+        c.execute("INSERT INTO accounts VALUES('private','10.0.1.21:8080','dev','pat')")
+    assert app.check(http + "/a/b/project.git", "") == http + "/a/b/project"
+    for u in (
+        http.replace("8080", "8000"),
+        http.replace("10.", "user@10."),
+        "http://github.com",
+        "http://gitlab.com",
+    ):
+        with pytest.raises(ValueError):
+            app.check(u + "/a/b", "")
+    with app.db() as c, pytest.raises(ValueError):
+        jobs.submit(c, {"url": http + "/a/b", "account": "private"}, app.check)
+    with app.db() as c, pytest.raises(ValueError):
+        jobs.submit(c, {"url": http + "/a/b", "token": "fixture"}, app.check)
+    with app.db() as c, pytest.raises(ValueError):
+        jobs.submit(
+            c,
+            {
+                "items": [{"url": site + "/a/b"} for site in (http, https)],
+                "token": "fixture",
+                "allow_http": True,
+            },
+            app.check,
+        )
+    assert not app.query("/api/runs")
+    monkeypatch.setenv("CG_GITLAB_HOST", "http://10.0.0.9:80")
+    assert (
+        app.check("http://10.0.0.9:80/group/project", "")
+        == "http://10.0.0.9/group/project"
+    )
+
+
+@pytest.mark.parametrize(
+    "origin",
+    [
+        "http://203.0.113.12",
+        "http://169.254.169.254",
+        "http://host:0",
+        "http://gitlab.com:8080",
+        "http://name:pass@10.0.0.8",
+        "http://10.0.0.8/path",
+        "http://10.0.0.8?x=y",
+        "http://10.0.0.8#test",
+    ],
+)
+def test_http_reject_invalid_sites(origin):
+    with app.db() as c, pytest.raises(ValueError):
+        connections.register(c, {"address": origin, "allow_http": True})
+
+
+def test_http_rechecks_dns(monkeypatch):
+    host = "http://lab.example.invalid"
+    monkeypatch.setenv("CG_GITLAB_HOST", host)
+    monkeypatch.setattr(
+        connections.socket,
+        "getaddrinfo",
+        lambda *a: [
+            (None, None, None, None, (ip, 80)) for ip in ("10.0.0.2", "203.0.113.8")
+        ],
+    )
+    with app.db() as c, pytest.raises(ValueError, match="内网"):
+        connections.request(host, "fixture", "user", c)
+    with pytest.raises(ValueError, match="内网"):
+        app.clone(host + "/team/project", "", "fixture", app.ROOT / "clone")
