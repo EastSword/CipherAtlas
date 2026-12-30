@@ -82,7 +82,7 @@ https://github.com/pallets/werkzeug main
 
 ## 接入自建 GitLab
 
-在「托管连接」中点击「添加自建 GitLab」，填写站点根地址和端口，例如 `http://gitlab.intra:8080`。站点地址仅存本机。核对「令牌接收站点」并验证只读令牌后，可批量导入私有项目并定期扫描。自建 GitLab 支持 HTTP 域名和 IPv4 地址，无需解析到私网。HTTP 会明文传输令牌和源码，请优先使用 HTTPS。详见[自建 GitLab](console/使用说明.md#自建-gitlab)。
+打开「托管连接」，在「托管平台」选择「自建 GitLab」，填写站点根地址和端口，例如 `http://gitlab.intra:8080`。站点地址仅存本机。核对「令牌接收站点」并验证只读令牌后，可批量导入私有项目并定期扫描。自建 GitLab 支持 HTTP 域名和 IPv4 地址，无需解析到私网。HTTP 会明文传输令牌和源码，请优先使用 HTTPS。详见[自建 GitLab](console/使用说明.md#自建-gitlab)。
 
 ## 使用边界
 

@@ -701,8 +701,8 @@ button.destructive:hover:not(:disabled) {
   }
 }
 #siteManager {
-  border-block: 1px solid var(--line);
-  padding: 13px 0;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 16px;
 }
 #siteManager .row {
   justify-content: flex-end;

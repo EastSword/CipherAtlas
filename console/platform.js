@@ -52,56 +52,37 @@ function httpWarning(sel, enabled) {
   box.required = enabled;
 }
 const siteAddress = field("#siteForm", "address");
-function editSite() {
-  const editing = $("#siteManager").open || !!siteAddress.value.trim();
-  $("#auth").hidden = $("#saveConnection").hidden = editing;
-  if (editing) {
-    field("#auth", "host").value = "";
-    $("#targetHost").textContent = "";
-    field("#auth", "token").value = "";
-    httpWarning("#tokenWarning", false);
-    $("#credentials").disabled = true;
-    $("#saveConnection").disabled = true;
-  }
-}
+const newGitlab = ":self-hosted";
+const platform = field("#auth", "host");
 function resetSite() {
   $("#siteForm").reset();
   httpWarning("#siteWarning", false);
-  $("#siteManager").open = false;
-  editSite();
 }
-$("#siteManager").ontoggle = () => {
-  if (!$("#siteManager").open) {
-    if ($("#auth").hidden) {
-      resetSite();
-      field("#auth", "host").onchange?.();
-    }
-  } else editSite();
-};
 $("#cancelSite").onclick = () => {
-  $("#siteManager").open = false;
+  platform.value = "";
+  platform.onchange();
+  platform.focus();
 };
 siteAddress.oninput = () => {
-  editSite();
   httpWarning("#siteWarning", /^http:\/\//i.test(siteAddress.value.trim()));
 };
 $("#siteForm").onsubmit = (e) => {
   e.preventDefault();
+  if (platform.value !== newGitlab) return;
   const x = values(e);
   busy(e.submitter, async () => {
     const added = await api("site", {
       address: x.address,
       allow_http: x.allow_http === "on",
     });
+    if (!$("#connect").open || platform.value !== newGitlab) return;
     await manage(added.host);
-    resetSite();
-    field("#auth", "host").onchange();
     field("#auth", "token").focus();
   });
 };
 async function manage(selected) {
   const data = await info(),
-    host = field("#auth", "host");
+    host = platform;
   options(host, [
     ["请选择托管平台", ""],
     ...data.hosts.map((h) => [
@@ -112,12 +93,10 @@ async function manage(selected) {
           : endpoint(h) + (h.startsWith("http://") ? " · 明文" : ""),
       h,
     ]),
+    ["自建 GitLab", newGitlab],
   ]);
-  const custom = data.hosts.filter(
-    (h) => !["github.com", "gitlab.com"].includes(h),
-  );
-  if (data.hosts.includes(selected)) host.value = selected;
-  else if (custom.length === 1) host.value = custom[0];
+  if (data.hosts.includes(selected) || selected === newGitlab)
+    host.value = selected;
   $("#sites").replaceChildren(
     ...data.sites.map((site) => {
       const row = el("div", null, "row item");
@@ -127,7 +106,7 @@ async function manage(selected) {
           busy(e.currentTarget, async () => {
             if (!confirm("移除此站点？已有的扫描历史会保留。")) return;
             await api("unsite", { host: site });
-            await manage();
+            await manage(newGitlab);
           }),
         ),
       );
@@ -136,9 +115,12 @@ async function manage(selected) {
   );
   host.onchange = () => {
     field("#auth", "token").value = "";
-    const ready =
-      !!host.value && !$("#siteManager").open && !siteAddress.value.trim();
-    $("#chooseHost").hidden = ready;
+    resetSite();
+    const adding = host.value === newGitlab;
+    const ready = data.hosts.includes(host.value);
+    $("#siteManager").hidden = !adding;
+    $("#saveConnection").hidden = adding;
+    $("#chooseHost").hidden = ready || adding;
     $("#credentials").hidden = $("#credentials").disabled = !ready;
     $("#saveConnection").disabled = !ready;
     $("#targetHost").textContent = ready ? endpoint(host.value) : "";
@@ -148,7 +130,7 @@ async function manage(selected) {
     $("#scopeHelp").textContent = github
       ? "选择需要访问的仓库，授予 Contents 只读权限。"
       : host.value === "gitlab.com"
-        ? "仅限 GitLab.com 签发的令牌。公司自建 GitLab 请在上方添加站点，切勿在此输入公司令牌。"
+        ? "仅限 GitLab.com 签发的令牌。公司内部的令牌请切换到对应的自建站点后再输入。"
         : "需具备 read_api 和 read_repository 权限。验证成功后将令牌保存到本机系统钥匙串。";
   };
   host.onchange();
@@ -193,7 +175,7 @@ async function connect(kind, b) {
   const target = $("#targetHost").textContent;
   if (
     !host ||
-    $("#siteManager").open ||
+    host === newGitlab ||
     siteAddress.value.trim() ||
     $("#credentials").disabled ||
     target !== endpoint(host)
@@ -216,7 +198,7 @@ async function connect(kind, b) {
     if ($("#import").open) $("#connect").close();
   });
 }
-$("#accounts").onclick = $("#manage").onclick = manage;
+$("#accounts").onclick = $("#manage").onclick = () => manage();
 $("#auth").onsubmit = (e) => {
   e.preventDefault();
   connect("pat", e.submitter);

@@ -745,8 +745,30 @@
     </dialog>
     <dialog id="connect">
       <h2>托管连接</h2>
-      <details id="siteManager">
-        <summary>添加自建 GitLab</summary>
+      <div id="linked"></div>
+      <form id="auth">
+        <label>托管平台<select name="host" required></select></label>
+        <p class="hint" id="chooseHost">请选择签发令牌的平台或已添加的站点。</p>
+        <fieldset id="credentials" hidden disabled>
+          <div id="targetBox">令牌接收站点 <code id="targetHost"></code></div>
+          <p id="scopeHelp" class="hint"></p>
+          <label
+            >个人访问令牌<input
+              name="token"
+              type="password"
+              required
+              autocomplete="off"
+          /></label>
+          <label id="tokenWarning" class="httpWarning" hidden>
+            <input type="checkbox" name="allow_http" />我确认向上方 HTTP
+            站点发送令牌。令牌和源码将明文传输，包括后续定时扫描。
+          </label>
+          <button type="button" class="plain" id="gh">
+            使用本机 GitHub CLI 登录
+          </button>
+        </fieldset>
+      </form>
+      <div id="siteManager" hidden>
         <form id="siteForm">
           <label
             >GitLab 根地址<input
@@ -769,33 +791,7 @@
           </div>
         </form>
         <div id="sites"></div>
-      </details>
-      <div id="linked"></div>
-      <form id="auth">
-        <label>托管平台<select name="host" required></select></label>
-        <p class="hint" id="chooseHost">
-          请先选择令牌签发站点。公司自建的 GitLab 请使用上方「添加自建
-          GitLab」。
-        </p>
-        <fieldset id="credentials" hidden disabled>
-          <div id="targetBox">令牌接收站点 <code id="targetHost"></code></div>
-          <p id="scopeHelp" class="hint"></p>
-          <label
-            >个人访问令牌<input
-              name="token"
-              type="password"
-              required
-              autocomplete="off"
-          /></label>
-          <label id="tokenWarning" class="httpWarning" hidden>
-            <input type="checkbox" name="allow_http" />我确认向上方 HTTP
-            站点发送令牌。令牌和源码将明文传输，包括后续定时扫描。
-          </label>
-          <button type="button" class="plain" id="gh">
-            使用本机 GitHub CLI 登录
-          </button>
-        </fieldset>
-      </form>
+      </div>
       <div class="row">
         <button class="plain cancel" type="button">关闭</button>
         <button id="saveConnection" form="auth" disabled>验证并保存</button>
