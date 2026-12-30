@@ -37,8 +37,8 @@ def local(tmp_path, monkeypatch):
 
 def initialize(client):
     user = {"name": "tester", "password": secrets.token_urlsafe(26)}
-    code = (app.ROOT / "setup-code.txt").read_text()
-    result = client.post("setup", json={**user, "code": code})
+    assert not (app.ROOT / "setup-code.txt").exists()
+    result = client.post("setup", json=user)
     assert result.status_code == 200
     assert (
         "HttpOnly" in result.headers["set-cookie"]
@@ -61,10 +61,14 @@ def test_session_and_permissions(local):
     ]:
         assert local.get(url).status_code == 401
     assert local.post("batch", json={"url": URL}).status_code == 401
-    code = (app.ROOT / "setup-code.txt").read_text()
-    payload = {"code": code, "name": "tester", "password": "12345678901234567890"}
+    payload = {"name": "tester", "password": "12345678901234567890"}
     assert local.post("setup", json=payload).status_code == 400
-    assert local.post("setup", json={**payload, "code": "bad"}).status_code == 403
+    assert (
+        local.post(
+            "setup", json=payload, headers={"Origin": "https://example.org"}
+        ).status_code
+        == 403
+    )
     owner = initialize(local)
     assert local.post("setup", json=payload).status_code == 403
     assert (
@@ -99,7 +103,7 @@ def test_session_and_permissions(local):
         c.execute("UPDATE sessions SET expires=0")
         dump = "".join(c.iterdump())
         assert "argon2id" in dump
-        for secret in [owner["password"], person["password"], new, code]:
+        for secret in [owner["password"], person["password"], new]:
             assert secret not in dump
     assert local.get("runs").status_code == 401
 
@@ -219,3 +223,41 @@ def test_migration_defaults(local):
         for lang, v in policy.catalogs().items():
             for lib in v["libs"]:
                 assert list(policy.entries(lang, lib))
+
+
+def test_first_account_survives_restart_and_is_local(local, tmp_path, monkeypatch):
+    assert local.get("session").json()["setup"]
+    user = initialize(local)
+    assert local.post("org", json={"name": "Local example"}).is_success
+    assert local.post("logout", json={}).is_success
+    app.init()
+    assert not local.get("session").json()["setup"]
+    assert local.post("setup", json={**user, "name": "another"}).status_code == 403
+    assert local.post("login", json=user).is_success
+    assert len(local.get("orgs").json()) == 2
+    other = tmp_path / "second"
+    other.mkdir()
+    monkeypatch.setattr(app, "ROOT", other)
+    app.init()
+    assert local.get("session").json() == {"setup": True, "name": None, "role": None}
+    assert local.post("login", json=user).status_code == 403
+    with app.db() as c:
+        assert c.execute("SELECT count(*) FROM orgs").fetchone()[0] == 1
+        assert c.execute("SELECT count(*) FROM users").fetchone()[0] == 0
+
+
+def test_only_one_first_admin(local):
+    from concurrent.futures import ThreadPoolExecutor
+
+    def claim(i):
+        return local.post(
+            "setup", json={"name": f"admin{i}", "password": secrets.token_urlsafe(26)}
+        ).status_code
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        assert sorted(pool.map(claim, [1, 2])) == [200, 403]
+    with app.db() as c:
+        assert (
+            c.execute("SELECT count(*) FROM users WHERE role='admin'").fetchone()[0]
+            == 1
+        )

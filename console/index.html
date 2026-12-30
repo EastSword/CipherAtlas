@@ -135,17 +135,10 @@
             </div>
             <div class="host"><span></span>本机工作台</div>
             <h1 id="welcome">登录密图</h1>
-            <div id="bootstrap" hidden>
-              <p class="hint">
-                首次使用，请选择
-                <code>data/setup-code.txt</code>
-                验证本机身份。完成后系统会自动删除该文件。
-              </p>
-              <label class="fileBox"
-                ><span>选择初始化文件</span
-                ><input type="file" id="setupFile" accept=".txt"
-              /></label>
-            </div>
+            <p id="bootstrap" class="hint" hidden>
+              账号和扫描记录保存在这台电脑的 SQLite
+              数据库中。首次创建的账号将成为管理员。
+            </p>
             <label
               >用户名<input
                 name="name"

@@ -89,30 +89,6 @@ body.locked {
   border-radius: 9px;
   margin-top: 7px;
 }
-#login .fileBox {
-  margin: 15px 0 20px;
-}
-#login .fileBox > span {
-  display: none;
-}
-#login input[type="file"] {
-  padding: 8px 10px;
-  font-size: 13px;
-  color: var(--muted);
-  border-style: dashed;
-}
-#setupFile::file-selector-button {
-  border: 0;
-  background: var(--tint);
-  border-radius: 6px;
-  color: var(--accent);
-  padding: 7px 11px;
-  margin-right: 10px;
-  cursor: pointer;
-}
-#bootstrap .hint {
-  font-size: 13px;
-}
 #enter {
   width: 100%;
   padding: 12px;

@@ -1,7 +1,6 @@
 """Local console accounts, opaque sessions and security events."""
 
 import hashlib
-import os
 import re
 import secrets
 import time
@@ -16,21 +15,12 @@ HASH = PasswordHasher()
 TTL = 8 * 3600
 
 
-def init(c, root):
+def init(c):
     c.executescript("""
     CREATE TABLE IF NOT EXISTS users(name TEXT PRIMARY KEY COLLATE NOCASE, verifier TEXT, role TEXT, enabled INT DEFAULT 1, failures INT DEFAULT 0, until_at INT DEFAULT 0);
     CREATE TABLE IF NOT EXISTS sessions(digest TEXT PRIMARY KEY, name TEXT, expires INT);
     CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY, created TEXT DEFAULT CURRENT_TIMESTAMP, actor TEXT, action TEXT, target TEXT, result TEXT);
     """)
-    if unclaimed(c):
-        path = root / "setup-code.txt"
-        if not path.exists():
-            with os.fdopen(
-                os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), "w"
-            ) as f:
-                f.write(secrets.token_urlsafe(24))
-    else:
-        (root / "setup-code.txt").unlink(missing_ok=True)
 
 
 def unclaimed(c):
@@ -121,13 +111,12 @@ def check(c, name, password):
     return row
 
 
-def login(c, x, root, setup):
+def login(c, x, setup):
     c.execute("BEGIN IMMEDIATE")
     name = x["name"].strip()
     if setup:
-        if not unclaimed(c) or not secrets.compare_digest(
-            (root / "setup-code.txt").read_bytes(), x["code"].strip().encode()
-        ):
+        # The write transaction serializes concurrent first-run requests.
+        if not unclaimed(c):
             audit(c, "访客", "初始化", "", "失败")
             return None
         create(c, name, x["password"], "admin")

@@ -17,7 +17,6 @@ async function start() {
     const setup = session.setup;
     for (const id of ["#repeat", "#bootstrap", "#strength"])
       $(id).hidden = !setup;
-    $("#setupFile").required = setup;
     field("#login", "again").required = setup;
     field("#login", "password").autocomplete = setup
       ? "new-password"
@@ -47,9 +46,6 @@ $("#login").onsubmit = async (e) => {
   try {
     if (session.setup) {
       if (x.password !== x.again) throw Error("两次密码输入不一致");
-      const file = $("#setupFile").files[0];
-      if (!file || file.size > 128) throw Error("请选择 setup-code.txt");
-      x.code = await file.text();
     }
     delete x.again;
     await api(session.setup ? "setup" : "login", x);

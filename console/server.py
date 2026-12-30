@@ -58,7 +58,7 @@ def init():
 
         jobs.init(c)
         inventory.init(c)
-        access.init(c, ROOT)
+        access.init(c)
     inventory.cleanup(db, ROOT)
 
 
@@ -463,13 +463,13 @@ class Handler(BaseHTTPRequestHandler):
                 raise TypeError("输入格式错误")
             if action in {"setup", "login"}:
                 with db() as c:
-                    key = access.login(c, x, ROOT, action == "setup")
+                    key = access.login(c, x, action == "setup")
                 if not key:
+                    if action == "setup":
+                        return self.reply({"error": "管理员已创建，请刷新后登录"}, 403)
                     return self.reply(
                         {"error": "凭据无效或登录受限，连续失败 5 次暂停 15 分钟"}, 403
                     )
-                if action == "setup":
-                    (ROOT / "setup-code.txt").unlink(missing_ok=True)
                 self.cookie = key
                 return self.reply({})
             with db() as c:
