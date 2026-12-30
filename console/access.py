@@ -1,6 +1,7 @@
 """Local console accounts, opaque sessions and security events."""
 
 import hashlib
+import os
 import re
 import secrets
 import time
@@ -13,12 +14,18 @@ from zxcvbn import zxcvbn
 
 HASH = PasswordHasher()
 TTL = 8 * 3600
+GUIDE_CHAPTERS = 9
+PORT = int(os.getenv("CG_PORT", "8765"))
+COOKIE = "atlas" if PORT == 8765 else f"atlas_{PORT}"
 
 
 def init(c):
     c.executescript("""
     CREATE TABLE IF NOT EXISTS users(name TEXT PRIMARY KEY COLLATE NOCASE, verifier TEXT, role TEXT, enabled INT DEFAULT 1, failures INT DEFAULT 0, until_at INT DEFAULT 0);
     CREATE TABLE IF NOT EXISTS sessions(digest TEXT PRIMARY KEY, name TEXT, expires INT);
+    CREATE TABLE IF NOT EXISTS onboarding(
+        name TEXT PRIMARY KEY COLLATE NOCASE, state TEXT NOT NULL DEFAULT 'active',
+        viewed INTEGER, chapter INTEGER NOT NULL DEFAULT 0);
     CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY, created TEXT DEFAULT CURRENT_TIMESTAMP, actor TEXT, action TEXT, target TEXT, result TEXT);
     """)
 
@@ -44,12 +51,12 @@ def identity(c, headers):
         jar.load(headers.get("Cookie", ""))
     except CookieError:
         return None
-    if "atlas" not in jar:
+    if COOKIE not in jar:
         return None
     return c.execute(
         """SELECT u.name,u.role,s.digest FROM sessions s JOIN users u ON u.name=s.name
                      WHERE digest=? AND expires>? AND enabled=1 AND until_at<=?""",
-        (digest(jar["atlas"].value), time.time(), time.time()),
+        (digest(jar[COOKIE].value), time.time(), time.time()),
     ).fetchone()
 
 
@@ -120,6 +127,7 @@ def login(c, x, setup):
             audit(c, "访客", "初始化", "", "失败")
             return None
         create(c, name, x["password"], "admin")
+        c.execute("INSERT INTO onboarding(name) VALUES(?)", (name,))
         audit(c, name, "创建管理员")
     else:
         user = check(c, name, x["password"])
@@ -136,6 +144,59 @@ def login(c, x, setup):
     )
     audit(c, name, "登录")
     return key
+
+
+def guide(c, name):
+    row = c.execute(
+        "SELECT state,viewed,chapter FROM onboarding WHERE name=?", (name,)
+    ).fetchone()
+    # Existing accounts opt in through Help. Never interrupt an upgrade.
+    return dict(row) if row else {"state": "off", "viewed": None, "chapter": 0}
+
+
+def update_guide(c, name, x):
+    op = x["op"]
+    state = guide(c, name)
+    if op == "start":
+        if state["state"] == "active":
+            return state
+        c.execute(
+            """INSERT INTO onboarding(name) VALUES(?)
+            ON CONFLICT(name) DO UPDATE SET state='active',
+            viewed=CASE WHEN state='paused' THEN viewed END,
+            chapter=CASE WHEN state='paused' THEN chapter ELSE 0 END""",
+            (name,),
+        )
+    elif state["state"] != "active":
+        raise ValueError("引导已关闭，请从功能说明重新打开")
+    elif op == "pause":
+        c.execute("UPDATE onboarding SET state='paused' WHERE name=?", (name,))
+    elif op in ("view", "chapter", "finish"):
+        run = int(x["run"])
+        if not c.execute(
+            """SELECT 1 FROM runs r JOIN projects p USING(url)
+              WHERE r.id=? AND p.org>0 AND r.state='完成'""",
+            (run,),
+        ).fetchone():
+            raise ValueError("请先在组织内完成一次扫描")
+        if op == "view":
+            c.execute(
+                "UPDATE onboarding SET viewed=?,chapter=0 WHERE name=?", (run, name)
+            )
+        elif state["viewed"] != run:
+            raise ValueError("请先查看该项目的扫描结果")
+        elif op == "chapter":
+            chapter = int(x["chapter"])
+            if not 0 <= chapter < GUIDE_CHAPTERS or chapter > state["chapter"] + 1:
+                raise ValueError("引导步骤无效")
+            c.execute("UPDATE onboarding SET chapter=? WHERE name=?", (chapter, name))
+        elif state["chapter"] != GUIDE_CHAPTERS - 1:
+            raise ValueError("请先完成常用功能导览")
+        else:
+            c.execute("UPDATE onboarding SET state='done' WHERE name=?", (name,))
+    else:
+        raise ValueError("无效的入门操作")
+    return guide(c, name)
 
 
 def manage(c, user, action, x):

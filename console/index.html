@@ -11,7 +11,10 @@
     type="image/svg+xml"
   />
   <link rel="stylesheet" href="/explore.css" />
-  <link rel="stylesheet" href="/govern.css" />
+  <link rel="stylesheet" href="/govern.css" /><link
+    rel="stylesheet"
+    href="/guide.css"
+  />
   <body class="locked">
     <div id="gate">
       <div class="loginPanel">
@@ -188,6 +191,10 @@
       <button id="accounts" class="dark admin">托管连接</button>
       <button id="plans" class="dark admin">扫描计划</button>
       <button id="add" class="admin">批量导入</button>
+      <button id="handbook" class="dark" aria-label="功能说明" title="功能说明">
+        <span>功能说明</span>
+      </button>
+
       <button class="theme" type="button" aria-label="切换主题"></button
       ><button id="profile" class="dark"></button>
     </header>
@@ -201,12 +208,29 @@
           <select id="group" aria-label="当前组织"></select>
         </div>
         <button id="summary">组织总览</button>
+        <div id="quests" hidden>
+          <button
+            id="questToggle"
+            aria-expanded="true"
+            aria-controls="questSteps"
+          >
+            <span>入门任务</span><small id="questCount"></small>
+          </button>
+          <progress
+            id="questProgress"
+            max="5"
+            value="0"
+            aria-label="入门进度"
+          ></progress>
+          <div id="questSteps"></div>
+        </div>
         <div class="label" id="repoCount">项目</div>
         <nav></nav>
         <p class="hint">按 Git 提交保留历史记录。人工复核仅影响当前批次。</p>
       </aside>
       <section>
         <div id="empty">导入 GitHub 或 GitLab 仓库，开始盘点。</div>
+        <div id="guideBand" hidden aria-live="polite"></div>
         <div id="view" hidden>
           <div class="row">
             <h1 id="project"></h1>
@@ -290,6 +314,7 @@
               </p>
             </div>
           </div>
+          <div id="runStage" hidden></div>
           <div id="inventory">
             <article id="metrics"></article>
             <div id="plots">
@@ -312,6 +337,7 @@
             </div>
             <div id="triage" class="row">
               <button id="treeOpen" class="plain">算法血缘</button>
+              <button id="prioritize" class="plain">优先处理</button>
               <div id="signals"></div>
               <button id="scopeAction" class="quiet"></button>
             </div>
@@ -407,6 +433,47 @@
         </div>
       </section>
     </main>
+    <dialog id="manual" aria-labelledby="manualTitle">
+      <div class="row">
+        <h2 id="manualTitle">功能说明</h2>
+        <button id="guideResume" class="plain admin">开启入门任务</button
+        ><button class="cancel plain">关闭</button>
+      </div>
+      <div class="bookBody">
+        <div class="bookRail">
+          <input
+            type="search"
+            id="bookSearch"
+            aria-label="搜索说明"
+            placeholder="搜索功能或关键词"
+          />
+          <div id="bookIndex"></div>
+        </div>
+        <div id="bookPage"></div>
+      </div>
+      <div id="bookFooter" class="row">
+        <span class="grow hint" id="bookCount"></span
+        ><button id="bookBack" class="plain">上一步</button
+        ><button id="bookNext">下一步</button>
+      </div>
+    </dialog>
+    <dialog id="graduation" aria-labelledby="finishTitle">
+      <div id="ribbons" aria-hidden="true"></div>
+      <div id="medal"></div>
+      <h2 id="finishTitle">入门任务全部完成</h2>
+      <p id="congrats"></p>
+      <p class="hint">需要回顾时，打开右上角的「功能说明」。</p>
+      <button class="cancel">回到工作台</button>
+    </dialog>
+    <dialog id="priorities" aria-labelledby="priorityTitle">
+      <div class="row">
+        <h2 id="priorityTitle">优先处理</h2>
+        <button class="cancel plain">关闭</button>
+      </div>
+      <p class="hint" id="priorityScope"></p>
+      <div id="priorityTabs"></div>
+      <div id="priorityList"></div>
+    </dialog>
     <dialog id="breakout">
       <div class="row">
         <h2 id="breakTitle"></h2>
@@ -622,6 +689,15 @@
     <dialog id="import">
       <form id="new">
         <h2>批量导入仓库</h2>
+        <div id="importGuide" hidden>
+          <b>连接第一个项目</b>
+          <p>
+            公开仓库只需地址。私有仓库请先管理连接，再选择项目。提交后会自动开始扫描。
+          </p>
+          <button id="tryRepo" type="button" class="plain">
+            填入公开示例 · Werkzeug
+          </button>
+        </div>
         <label>所属组织<select name="org"></select></label>
         <div class="row">
           <label class="grow">仓库连接<select name="account"></select></label
@@ -996,6 +1072,7 @@
     <script src="/platform.js"></script>
     <script src="/explore.js"></script>
     <script src="/govern.js"></script>
+    <script src="/guide.js"></script>
     <script src="/workspace.js"></script>
   </body>
 </html>

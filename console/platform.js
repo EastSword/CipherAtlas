@@ -313,6 +313,7 @@ async function openImport(r) {
     ...periods.map(([v, n]) => ["立即扫描，随后" + n, v]),
   ]);
   form.elements.urls.value = r ? (r.url + " " + r.ref).trim() : "";
+  $("#importGuide").hidden = !!r || session.guide?.state !== "active";
   $("#import").showModal();
   pick();
 }
@@ -646,6 +647,7 @@ setInterval(async () => {
     location.reload();
     return;
   }
+  onboarding.sync(who.guide);
   if ($("#queue").open) return refreshRecent();
   if ($("dialog[open]")) return;
   if (runs.some(pending)) return load(current?.id, true);

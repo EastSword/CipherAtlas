@@ -60,6 +60,7 @@ def test_session_and_permissions(local):
         "audit/0",
     ]:
         assert local.get(url).status_code == 401
+    assert local.post("guide", json={"op": "start"}).status_code == 401
     assert local.post("batch", json={"url": URL}).status_code == 401
     payload = {"name": "tester", "password": "12345678901234567890"}
     assert local.post("setup", json=payload).status_code == 400
@@ -92,7 +93,9 @@ def test_session_and_permissions(local):
     assert local.get("orgs").is_success
     assert local.get("settings").status_code == 403
     assert local.get("audit/0").status_code == 403
+    assert "guide" not in local.get("session").json()
     for route in (
+        "guide",
         "org",
         "move",
         "rule",
@@ -319,3 +322,51 @@ def test_connect_requires_displayed_site(local, monkeypatch):
         == 2
     )
     assert payload["token"] not in json.dumps(events)
+
+
+def test_guide_resumes_and_requires_completed_organization_run(local):
+    owner = initialize(local)
+
+    def guide(op, status=200, **data):
+        response = local.post("guide", json={"op": op, "run": 1, **data})
+        assert response.status_code == status, response.text
+        return response.json()
+
+    assert local.get("session").json()["guide"]["state"] == "active"
+    guide("view", 400)
+    with app.db() as c:
+        c.execute("INSERT INTO runs(id,url,state) VALUES(1,?,'完成')", (URL,))
+        c.execute("INSERT INTO projects VALUES(?,0)", (URL,))
+    guide("view", 400)
+    group = local.post("org", json={"name": "开发组"}).json()["id"]
+    with app.db() as c:
+        c.execute("UPDATE projects SET org=?", (group,))
+        c.execute("UPDATE runs SET state='无支持的源文件'")
+    guide("view", 400)
+    with app.db() as c:
+        c.execute("UPDATE runs SET state='完成'")
+    guide("finish", 400)
+    assert guide("view")["viewed"] == 1
+    guide("finish", 400)
+    guide("chapter", 400, chapter=8)
+    guide("chapter", chapter=1)
+    assert guide("pause")["state"] == "paused"
+    assert local.post("logout", json={}).is_success
+    assert local.post("login", json=owner).is_success
+    assert guide("start") == {"viewed": 1, "chapter": 1, "state": "active"}
+    for chapter in range(2, 9):
+        guide("chapter", chapter=chapter)
+    assert guide("finish")["state"] == "done"
+    guide("chapter", 400, chapter=1)
+    app.init()
+    assert local.get("session").json()["guide"]["state"] == "done"
+    assert guide("start") == {"viewed": None, "chapter": 0, "state": "active"}
+
+
+def test_guide_existing_admin_is_opt_in(local):
+    initialize(local)
+    with app.db() as c:
+        c.execute("DROP TABLE onboarding")
+    app.init()
+    assert local.get("session").json()["guide"]["state"] == "off"
+    assert local.post("guide", json={"op": "start"}).json()["state"] == "active"

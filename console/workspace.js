@@ -13,6 +13,13 @@ for (const modal of document.querySelectorAll("dialog"))
   });
 async function start() {
   session = await api("session");
+  if (session.trial) {
+    $("#login .host").textContent = "本机试用 · 独立数据库";
+    $("#bootstrap").textContent =
+      "请创建试用账号。推荐使用公开示例，试用数据和日常工作台分别保存。";
+    $("header .brand span").textContent = "试用工作台";
+    document.title = "试用工作台 · 密图";
+  }
   if (!session.name) {
     const setup = session.setup;
     for (const id of ["#repeat", "#bootstrap", "#strength"])

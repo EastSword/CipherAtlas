@@ -541,3 +541,145 @@ function treeBranch(hits, mode, key, first) {
   branch.append(content);
   return branch;
 }
+
+// Priorities use all business paths in the selected scope, independently of list filters.
+const priorities = $("#priorities");
+let category = 0;
+function queues() {
+  const result = [[], [], []];
+  for (const r of rows) {
+    if (!inScope(r, 3) || r.status === "误报") continue;
+    const rules = (r.policies || [])
+      .filter((p) => p.status === "violation")
+      .map((p) => policies[p.policy] || p.policy);
+    const i = rules.length
+      ? 0
+      : r.effective === "未知"
+        ? 1
+        : r.status === "待复核"
+          ? 2
+          : -1;
+    if (i >= 0)
+      result[i].push({
+        r,
+        reason: rules.length
+          ? [...new Set(rules)].join(" · ")
+          : i === 1
+            ? "算法待定位"
+            : "需核对证据",
+      });
+  }
+  return result;
+}
+function refreshPriorities(initial = false) {
+  if (!priorities.open) return;
+  const buckets = queues();
+  if (initial)
+    category = Math.max(
+      0,
+      buckets.findIndex((q) => q.length),
+    );
+  const titles = ["策略命中", "其他未知算法", "其他待复核"];
+  $("#priorityScope").textContent =
+    (current.url ? label(current.url) : "当前组织最近成功版本") +
+    " · 仅看业务路径，排除误报，不受清单筛选影响。命中按函数归组，优先显示能追溯到接口的函数。各分类不重复计数。";
+  $("#priorityTabs").replaceChildren(
+    ...titles.map((name, i) => {
+      const b = button(
+        name + " " + buckets[i].length,
+        () => {
+          category = i;
+          refreshPriorities();
+        },
+        i === category ? "" : "plain",
+      );
+      b.setAttribute("aria-pressed", String(i === category));
+      return b;
+    }),
+  );
+  const list = $("#priorityList");
+  const grouped = new Map();
+  for (const item of buckets[category]) {
+    const r = item.r;
+    const key =
+      r.function?.offset != null
+        ? JSON.stringify([r.run, r.path, r.function.offset])
+        : "hit-" + r.id;
+    if (!grouped.has(key)) grouped.set(key, []);
+    grouped.get(key).push(item);
+  }
+  const entries = [...grouped.values()].sort(
+    (a, b) =>
+      Number(!!b[0].r.routes?.length) - Number(!!a[0].r.routes?.length) ||
+      b.length - a.length,
+  );
+  list.replaceChildren();
+  list.scrollTop = 0;
+  if (!entries.length)
+    list.append(
+      el(
+        "p",
+        rows.length
+          ? "该分类没有待处理的业务源码记录。可回到资产清单检查依赖目录和测试路径。"
+          : "当前没有可分析的记录。请确认扫描已完成，并检查语言与规则覆盖范围。",
+        "hint",
+      ),
+    );
+  let n = 0;
+  function more() {
+    for (const group of entries.slice(n, n + 30)) {
+      const { r } = group[0];
+      const block = el("details", null, "priorityGroup");
+      const heading = el("summary");
+      const file = label(r.url || current.url) + " · " + r.path;
+      heading.append(
+        el("b", r.function?.name || r.symbol),
+        el("span", group.length + " 条"),
+        el("small", file),
+      );
+      if (r.routes?.length)
+        heading.append(
+          el("small", "入口 · " + r.routes.map((v) => v.route).join(" / ")),
+        );
+      block.append(heading);
+      const expand = () => {
+        if (!block.open || block.childElementCount > 1) return;
+        for (const { r: hit, reason } of group) {
+          const b = button(
+            "",
+            (e) => busy(e.currentTarget, () => review(hit)),
+            "priorityItem",
+          );
+          const detail = el("div");
+          detail.append(
+            el("b", hit.effective + " · " + hit.symbol),
+            el("small", "第 " + hit.line + " 行 · " + hit.status),
+          );
+          b.append(detail, el("span", reason), el("small", "查看源码 ›"));
+          block.append(b);
+        }
+      };
+      block.ontoggle = expand;
+      block.open = !list.childElementCount;
+      expand();
+      list.append(block);
+    }
+    n += 30;
+    if (n < entries.length)
+      list.append(
+        button(
+          "显示更多",
+          (e) => {
+            e.currentTarget.remove();
+            more();
+          },
+          "quiet",
+        ),
+      );
+  }
+  more();
+}
+$("#prioritize").onclick = () => {
+  priorities.showModal();
+  refreshPriorities(true);
+};

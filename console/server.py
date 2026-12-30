@@ -32,6 +32,7 @@ BASE = Path(__file__).resolve().parent
 ROOT = Path(os.environ.get("CG_DATA", BASE.parent / "data")).resolve()
 PORT = int(os.getenv("CG_PORT", "8765"))
 HOST = f"127.0.0.1:{PORT}"
+TRIAL = os.getenv("CG_TRIAL") == "1"
 os.umask(0o077)
 ROOT.mkdir(mode=0o700, parents=True, exist_ok=True)
 
@@ -408,7 +409,7 @@ def query(route):
                     r[0]
                     for r in c.execute("SELECT host FROM gitlab_sites ORDER BY host")
                 ],
-                "gh": bool(shutil.which("gh")),
+                "gh": not TRIAL and bool(shutil.which("gh")),
                 "accounts": [dict(r) for r in c.execute("SELECT * FROM accounts")],
                 "schedules": [
                     dict(r) for r in c.execute("SELECT * FROM schedules ORDER BY due")
@@ -487,7 +488,7 @@ class Handler(BaseHTTPRequestHandler):
         if hasattr(self, "cookie"):
             self.send_header(
                 "Set-Cookie",
-                f"atlas={self.cookie}; Path=/; HttpOnly; SameSite=Strict; Max-Age={access.TTL if self.cookie else 0}",
+                f"{access.COOKIE}={self.cookie}; Path=/; HttpOnly; SameSite=Strict; Max-Age={access.TTL if self.cookie else 0}",
             )
         self.end_headers()
         self.wfile.write(data)
@@ -502,6 +503,8 @@ class Handler(BaseHTTPRequestHandler):
             "/workspace.css": ("workspace.css", "text/css"),
             "/explore.js": ("explore.js", "text/javascript"),
             "/explore.css": ("explore.css", "text/css"),
+            "/guide.js": ("guide.js", "text/javascript"),
+            "/guide.css": ("guide.css", "text/css"),
             "/govern.js": ("govern.js", "text/javascript"),
             "/govern.css": ("govern.css", "text/css"),
             "/app.js": ("app.js", "text/javascript"),
@@ -517,6 +520,12 @@ class Handler(BaseHTTPRequestHandler):
                 if self.path == "/api/session":
                     return self.reply(
                         {
+                            **(
+                                {"guide": access.guide(c, user["name"])}
+                                if user and user["role"] == "admin"
+                                else {}
+                            ),
+                            **({"trial": True} if TRIAL else {}),
                             "setup": access.unclaimed(c),
                             "name": user["name"] if user else None,
                             "role": user["role"] if user else None,
@@ -546,6 +555,7 @@ class Handler(BaseHTTPRequestHandler):
         action = self.path.removeprefix("/api/")
         if not self.path.startswith("/api/") or action not in {
             *governance.ACTIONS,
+            "guide",
             "trace",
             "setup",
             "login",
@@ -625,6 +635,8 @@ class Handler(BaseHTTPRequestHandler):
                     output = access.manage(c, user, action, x)
                     if action in {"logout", "password"}:
                         self.cookie = ""
+                elif action == "guide":
+                    output = access.update_guide(c, actor, x)
                 elif action in governance.ACTIONS:
                     output = governance.change(c, action, x, actor)
                 elif action == "trace":
@@ -647,6 +659,8 @@ class Handler(BaseHTTPRequestHandler):
                         connections.origin(output["host"]),
                     )
                 elif action == "connect":
+                    if TRIAL and x.get("kind") == "gh":
+                        raise ValueError("试用工作台不复用本机 GitHub CLI 登录")
                     host = x["host"]
                     if host not in connections.hosts(c):
                         raise ValueError("请先添加并选择托管站点")

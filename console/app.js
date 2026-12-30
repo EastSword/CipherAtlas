@@ -150,6 +150,7 @@ async function load(id, keep = false, requested = orgId) {
   if (keep && algs.includes(old)) $("#alg").value = old;
   render();
   if (run) updateDiff(keep);
+  onboarding.draw();
 }
 
 function isScanning(r) {
@@ -433,6 +434,7 @@ $("#edit").onsubmit = async (e) => {
     if ($("#treeDialog").open) $("#treeDialog").close();
     await load(current.id, true);
     $("#gov").dispatchEvent(new Event("reviewed"));
+    refreshPriorities();
   } catch (err) {
     alert(err.message);
   }
@@ -484,6 +486,8 @@ $("#download").onclick = async () => {
 
 // All graphics use local SVG paths and the current palette.
 const paths = {
+  help: "M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M9 9a3 3 0 1 1 4.5 2.6Q12 12.4 12 14m0 3v.1",
+  flag: "M5 21V4q4-2 7 0t7 0v10q-4 2-7 0t-7 0",
   grid: "M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z",
   org: "M3 21V5l11-2v18M14 9h7v12M1 21h22M7 8h3m-3 4h3m-3 4h3m7-3h1m-1 4h1",
   repo: "M5 17V5a2 2 0 0 1 2-2h12v14H7a2 2 0 0 0 0 4h12M17 17v4M9 7h5",
@@ -547,6 +551,8 @@ function initAppearance() {
   setTheme(light);
   for (const [id, icon] of Object.entries({
     summary: "grid",
+    handbook: "help",
+    prioritize: "flag",
     capabilities: "layers",
     logs: "audit",
     accounts: "link",
