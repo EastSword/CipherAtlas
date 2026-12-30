@@ -31,12 +31,12 @@ body.locked {
 .art .brand span {
   font-size: 22px;
 }
-#knot {
+#infinity {
   position: absolute;
   top: 50%;
   left: 50%;
   transform: translate(-50%, -50%);
-  width: min(104%, 89vh);
+  width: min(92%, 118vh);
   height: auto;
 }
 .signature {

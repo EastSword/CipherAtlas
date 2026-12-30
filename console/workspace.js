@@ -25,7 +25,6 @@ async function start() {
     $("#welcome").textContent = setup ? "创建本机管理员" : "登录密图";
     $("#enter").textContent = setup ? "初始化并登录" : "登录";
     $("#enter").disabled = false;
-    drawKnot();
     return;
   }
   document.body.classList.toggle("viewer", session.role !== "admin");
@@ -370,85 +369,3 @@ initAppearance();
 start().catch((e) => {
   $(session?.name ? "#empty" : "#loginError").textContent = e.message;
 });
-
-// A projected trefoil formed from parallel strands. No external fonts or images.
-function drawKnot() {
-  const canvas = $("#knot"),
-    ctx = canvas.getContext("2d");
-  const { cos, sin, PI } = Math,
-    turn = 2 * PI;
-  ctx.clearRect(0, 0, canvas.width, canvas.height);
-  const center = (t) => {
-    const a = t * 2 + 0.32,
-      r = 2.25 + 0.85 * cos(3 * t);
-    const x = r * cos(a),
-      y = r * sin(a),
-      z = 1.18 * sin(3 * t);
-    return [
-      x * 0.94 + z * 0.34,
-      y * 0.95 - z * 0.31,
-      z * 0.86 - x * 0.34 + y * 0.31,
-    ];
-  };
-  const curves = [];
-  for (let i = 0; i <= 680; i++) {
-    const t = (i / 680) * turn,
-      [x, y, z] = center(t),
-      [a, b, c] = center(t + 0.001);
-    const u = Math.atan2(b - y, a - x),
-      v = Math.atan2(c - z, Math.hypot(b - y, a - x));
-    const ring = [];
-    for (let j = 0; j < 68; j++) {
-      const p = (j / 68) * turn + t * 2,
-        sz = 0.64 + 0.1 * cos(3 * t),
-        l = sz * cos(p),
-        m = sz * sin(p);
-      const X = x - l * sin(u) - m * cos(u) * sin(v),
-        Y = y + l * cos(u) - m * sin(u) * sin(v),
-        Z = z + m * cos(v);
-      const zoom = 149 * (1 + 0.038 * Z);
-      ring.push([682 + X * zoom, 620 + Y * zoom, Z, p]);
-    }
-    curves.push(ring);
-  }
-  const pieces = [];
-  for (let i = 0; i < 680; i++)
-    for (let j = 0; j < 68; j++) {
-      const a = curves[i][j],
-        b = curves[i + 1][j],
-        k = (j + 1) % 68;
-      pieces.push([a, b, curves[i + 1][k], curves[i][k], i, j]);
-    }
-  pieces.sort((a, b) => a[0][2] - b[0][2]);
-  ctx.lineJoin = "round";
-  for (const [a, b, c, d, i, j] of pieces) {
-    const z = a[2],
-      light = 0.5 + 0.5 * cos(a[3] - 1.3),
-      h = 220 + 19 * cos(i * 0.017) + 7 * z;
-    ctx.beginPath();
-    ctx.moveTo(a[0], a[1]);
-    ctx.lineTo(b[0], b[1]);
-    ctx.lineTo(c[0], c[1]);
-    ctx.lineTo(d[0], d[1]);
-    ctx.closePath();
-    ctx.fillStyle = "hsl(" + h + " 60% " + (12 + light * 7 + z * 2.6) + "%)";
-    ctx.fill();
-    ctx.beginPath();
-    ctx.moveTo(a[0], a[1]);
-    ctx.lineTo(b[0], b[1]);
-    ctx.strokeStyle =
-      "hsla(" +
-      h +
-      ",100%," +
-      (46 + light * 25 + z * 6) +
-      "%," +
-      (0.42 + 0.31 * light) +
-      ")";
-    ctx.lineWidth = j % 6 === 0 ? 2.4 : 1.35;
-    ctx.stroke();
-    if (i % 7 === 0) {
-      ctx.fillStyle = "rgba(188,220,255,.74)";
-      ctx.fillRect(a[0] - 1.3, a[1] - 1.3, 2.6, 2.6);
-    }
-  }
-}

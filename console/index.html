@@ -18,12 +18,109 @@
             <img src="/icon.svg" width="40" height="40" alt="" />密图
             <span>CipherAtlas</span>
           </div>
-          <canvas
-            id="knot"
-            width="1380"
-            height="1230"
+          <svg
+            id="infinity"
+            viewBox="0 0 1000 560"
+            fill="none"
             aria-hidden="true"
-          ></canvas>
+            xmlns="http://www.w3.org/2000/svg"
+          >
+            <defs>
+              <linearGradient
+                id="reverse"
+                x1="40"
+                y1="440"
+                x2="965"
+                y2="120"
+                gradientUnits="userSpaceOnUse"
+              >
+                <stop stop-color="#081340" />
+                <stop offset=".07" stop-color="#11266f" />
+                <stop offset=".18" stop-color="#355dd5" />
+                <stop offset=".31" stop-color="#7185f9" />
+                <stop offset=".51" stop-color="#213997" />
+                <stop offset=".76" stop-color="#5279ec" />
+                <stop offset=".94" stop-color="#111d5e" />
+              </linearGradient>
+              <linearGradient
+                id="paper"
+                x1="120"
+                y1="64"
+                x2="874"
+                y2="500"
+                gradientUnits="userSpaceOnUse"
+              >
+                <stop stop-color="#3e53c0" />
+                <stop offset=".13" stop-color="#94baff" />
+                <stop offset=".24" stop-color="#c3e0ff" />
+                <stop offset=".4" stop-color="#82b7ff" />
+                <stop offset=".58" stop-color="#4c78ff" />
+                <stop offset=".77" stop-color="#898bff" />
+                <stop offset="1" stop-color="#3533af" />
+              </linearGradient>
+              <linearGradient
+                id="shadow"
+                gradientUnits="userSpaceOnUse"
+                x1="405"
+                y1="380"
+                x2="557"
+                y2="213"
+              >
+                <stop stop-color="#081242" stop-opacity="0" />
+                <stop offset=".46" stop-color="#030e3d" stop-opacity=".82" />
+                <stop offset="1" stop-color="#030e3d" stop-opacity="0" />
+              </linearGradient>
+              <path
+                id="back"
+                d="M52 295 C52 405 127 486 243 486 C424 486 604 172 786 172 C903 172 980 275 860 394 L902 386 Q948 345 948 265 C948 155 873 74 757 74 C576 74 396 388 214 388 C97 388 20 285 140 166 L98 174 Q52 215 52 295Z"
+              />
+              <path
+                id="front"
+                d="M52 295 C52 175 133 82 246 82 C438 82 583 390 775 390 C874 390 948 336 948 265 C948 385 867 478 754 478 C562 478 417 170 225 170 C126 170 52 224 52 295Z"
+              />
+              <clipPath id="sheet">
+                <use href="#back" />
+                <use href="#front" />
+              </clipPath>
+              <filter id="grain" x="0" y="0" width="100%" height="100%">
+                <feTurbulence
+                  type="fractalNoise"
+                  baseFrequency=".79"
+                  numOctaves="3"
+                  stitchTiles="stitch"
+                />
+                <feColorMatrix type="saturate" values="0" />
+              </filter>
+              <linearGradient id="rim" x1="0" y1="0" x2="1" y2="0">
+                <stop stop-color="#91adff" />
+                <stop offset=".55" stop-color="#eefbff" />
+                <stop offset="1" stop-color="#bfb8ff" />
+              </linearGradient>
+            </defs>
+            <g transform="rotate(-7 500 280)">
+              <use href="#back" fill="url(#reverse)" />
+              <use href="#back" fill="url(#shadow)" />
+              <path
+                d="M243 486 C424 486 604 172 786 172 C903 172 980 275 860 394 M757 74 C576 74 396 388 214 388 C97 388 20 285 140 166"
+                stroke="#81acff"
+                stroke-opacity=".65"
+                stroke-width="1.5"
+              />
+              <use href="#front" fill="url(#paper)" />
+              <rect
+                width="1000"
+                height="560"
+                filter="url(#grain)"
+                opacity=".105"
+                clip-path="url(#sheet)"
+              />
+              <path
+                d="M52 295 C52 175 133 82 246 82 C438 82 583 390 775 390 C874 390 948 336 948 265"
+                stroke="url(#rim)"
+                stroke-width="2"
+              />
+            </g>
+          </svg>
           <div class="signature">
             <span class="axis" aria-hidden="true"></span>
             <div>密码资产管理与版本追踪</div>
