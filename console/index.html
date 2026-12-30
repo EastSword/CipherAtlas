@@ -217,7 +217,20 @@
             <select id="version"></select
             ><span id="state"></span>
           </div>
-          <div id="groupNote" hidden></div>
+          <div id="groupNote" hidden>
+            <p class="hint" id="coverage"></p>
+            <details id="scanProgress" hidden>
+              <summary>
+                <span id="scanNow" aria-live="polite" aria-atomic="true"></span>
+                <span id="scanTotals"></span>
+                <span class="scanExpand"
+                  ><span>查看明细</span><span>收起明细</span></span
+                >
+                <span id="scanTrack" aria-hidden="true"></span>
+              </summary>
+              <div id="scanList" role="region" aria-label="项目扫描明细"></div>
+            </details>
+          </div>
           <div class="tabs">
             <button id="overview" class="chosen">资产清单</button
             ><button id="changes">版本对比</button>

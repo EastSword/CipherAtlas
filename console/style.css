@@ -362,7 +362,7 @@ nav button {
   padding: 9px 6px 9px 37px;
   margin: 3px 0;
   text-align: left;
-  overflow-wrap: anywhere;
+  white-space: nowrap;
   font-size: 13px;
   font-weight: 550;
 }
@@ -374,6 +374,12 @@ nav button .glyph {
   width: 16px;
   height: 16px;
 }
+nav button,
+nav small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+nav button.scanning :is(small, .glyph),
 nav button.active .glyph {
   color: var(--accent);
 }
@@ -416,14 +422,238 @@ section {
   background: var(--surface);
 }
 #groupNote {
-  margin: 4px 0 21px;
+  margin: 4px 0 18px;
 }
-#groupNote p {
+#coverage {
   margin: 0;
 }
-#groupNote small {
-  display: block;
+#scanProgress {
+  --status: var(--accent);
+  margin: 14px 0 0;
+  background:
+    linear-gradient(
+      108deg,
+      color-mix(in srgb, var(--status) 7%, transparent),
+      transparent 55%
+    ),
+    var(--surface);
+  border: 1px solid color-mix(in srgb, var(--status) 22%, var(--line));
+  border-radius: 12px;
+  font-variant-numeric: tabular-nums;
+  font-size: 13px;
+}
+#scanProgress[data-mode="issue"] {
+  --status: var(--amber);
+}
+#scanProgress[data-mode="done"] {
+  --status: var(--good);
+}
+#scanProgress .live {
+  --dot: var(--blue);
+}
+#scanProgress .waiting {
+  --dot: var(--muted);
+}
+#scanProgress .issue {
+  --dot: var(--amber);
+}
+#scanProgress .done {
+  --dot: var(--good);
+}
+#scanProgress summary {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 13px 20px;
+  align-items: center;
+  padding: 15px 19px;
+  border-radius: inherit;
+  list-style: none;
+}
+#scanProgress summary::-webkit-details-marker {
+  display: none;
+}
+#scanNow,
+#scanTotals,
+#scanTotals span,
+.scanExpand,
+#scanList a span {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+#scanNow {
+  color: var(--status);
+  gap: 10px;
+  min-width: 0;
+}
+#scanNow .glyph {
+  width: 19px;
+  height: 19px;
+}
+#scanNow b {
+  white-space: nowrap;
+  font-weight: 600;
+}
+#scanNow span,
+#scanList b {
+  color: var(--ink);
+  font-weight: 550;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#scanTotals {
+  color: var(--muted);
+  font-size: 12px;
+  gap: 19px;
+}
+#scanTotals b {
+  font-size: 13px;
+  color: var(--ink);
+  font-weight: 600;
+}
+#scanTotals span::before,
+#scanList a span::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  background: var(--dot);
+  border-radius: 50%;
+}
+.scanExpand {
+  border-left: 1px solid var(--edge);
+  padding-left: 18px;
+  gap: 5px;
+  font-size: 12px;
+}
+#scanProgress summary:hover .scanExpand {
+  color: var(--ink);
+}
+#scanProgress[open] .scanExpand span:first-child,
+#scanProgress:not([open]) .scanExpand span:nth-child(2) {
+  display: none;
+}
+#scanProgress[open] .scanExpand .glyph {
+  transform: rotate(180deg);
+}
+#scanTrack {
+  grid-column: 1/-1;
+  display: flex;
+  height: 5px;
+  background: var(--track);
+  border-radius: 6px;
+  overflow: hidden;
+  mask-image: linear-gradient(to right, #000 calc(100% - 2px), transparent 0);
+  mask-size: calc(100% / var(--slots)) 100%;
+}
+#scanTrack i {
+  background: var(--dot);
+  flex-basis: 0;
+}
+#scanTrack .waiting {
+  background: transparent;
+}
+#scanTrack .live {
+  background: linear-gradient(
+    100deg,
+    var(--blue) 30%,
+    #b8d6ff 50%,
+    var(--blue) 70%
+  );
+  background-size: 250% 100%;
+}
+@media (prefers-reduced-motion: no-preference) {
+  #scanTrack .live {
+    animation: scanSweep 2s linear infinite;
+  }
+}
+@keyframes scanSweep {
+  from {
+    background-position: 100%;
+  }
+  to {
+    background-position: 0;
+  }
+}
+#scanList {
+  border-top: 1px solid var(--line);
+  max-height: min(300px, 42vh);
+  overflow: auto;
+  overscroll-behavior: contain;
+  background: var(--surface);
+  border-radius: 0 0 12px 12px;
+}
+#scanList a {
+  font-family: inherit;
+  display: grid;
+  grid-template-columns: 86px minmax(0, 1fr) auto;
+  align-items: center;
+  padding: 10px 19px;
+  gap: 3px 12px;
+  font-size: 12px;
+  color: var(--muted);
+  text-decoration: none;
+}
+#scanList a + a {
+  border-top: 1px solid var(--line);
+}
+#scanList .reason {
+  grid-column: 2/-1;
   color: var(--amber);
+}
+#scanList a:hover,
+#scanList a:focus-visible {
+  background: var(--hover);
+  outline-offset: -3px;
+}
+#scanList a:hover b {
+  color: var(--accent);
+}
+#scanList .live span {
+  color: var(--accent);
+}
+#scanList .issue span {
+  color: var(--amber);
+}
+@media (max-width: 1040px) {
+  #scanProgress summary {
+    grid-template-columns: minmax(0, 1fr) auto;
+    padding: 13px 15px;
+    gap: 10px;
+  }
+  .scanExpand {
+    grid-area: 1/2;
+    border: 0;
+    padding: 0;
+  }
+  #scanTotals {
+    grid-column: 1/-1;
+    grid-row: 3;
+    flex-wrap: wrap;
+    gap: 4px 16px;
+  }
+  #scanTrack {
+    grid-row: 2;
+  }
+  #scanList a {
+    grid-template-columns: 62px minmax(0, 1fr) auto;
+    padding: 10px 14px;
+    column-gap: 8px;
+  }
+}
+@media (max-width: 480px) {
+  #scanTotals {
+    gap: 4px 11px;
+  }
+  #scanTotals span {
+    gap: 4px;
+  }
+  #scanNow {
+    gap: 6px;
+  }
+  #scanList .reason {
+    grid-column: 1/-1;
+  }
 }
 .meta {
   margin: 12px 0 16px;

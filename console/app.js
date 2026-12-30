@@ -75,14 +75,16 @@ async function load(id, keep = false, requested = orgId) {
     $(selector).hidden = !run;
   $("#renameGroup").hidden = !!run || !gid;
   $("#groupNote").hidden = !!run;
-  const projects = [
-    ...new Set(runs.filter((r) => r.org === gid).map((r) => r.url)),
-  ];
-  $("#repoCount").textContent = "项目　" + projects.length;
+  // Runs arrive newest first. Show a running branch ahead of a newer queued one.
+  const projects = new Map();
+  for (const r of runs) {
+    if (r.org === gid && (!projects.has(r.url) || isScanning(r)))
+      projects.set(r.url, r);
+  }
+  $("#repoCount").textContent = "项目　" + projects.size;
   $("nav").replaceChildren();
-  for (const url of projects) {
-    const latest = runs.find((r) => r.url === url),
-      btn = el("button", label(url), current.url === url ? "active" : "");
+  for (const [url, latest] of projects) {
+    const btn = el("button", label(url), current.url === url ? "active" : "");
     btn.append(
       el(
         "small",
@@ -91,7 +93,10 @@ async function load(id, keep = false, requested = orgId) {
           (latest.state === "完成" ? latest.total + " 条" : latest.state),
       ),
     );
-    btn.prepend(glyph("repo"));
+    const scanning = isScanning(latest);
+    btn.title = url + " · " + latest.state;
+    btn.classList.toggle("scanning", scanning);
+    btn.prepend(glyph(scanning ? "scan" : "repo"));
     btn.onclick = () => load(latest.id);
     $("nav").append(btn);
   }
@@ -130,34 +135,7 @@ async function load(id, keep = false, requested = orgId) {
     $("#changes").classList.remove("chosen");
     $("#project").textContent = "组织总览";
     $("#project").append(el("span", data.group.name, "orgName"));
-    const ok = data.versions.filter((v) => v.run).length;
-    const note = $("#groupNote");
-    note.replaceChildren(
-      el(
-        "p",
-        projects.length
-          ? "已覆盖 " +
-              ok +
-              " / " +
-              projects.length +
-              " 个项目，按各仓库最近一次成功扫描汇总。"
-          : "当前组织还没有项目。可批量导入仓库，或在其他组织的「管理项目」里转移项目。",
-        "hint",
-      ),
-    );
-    for (const v of data.versions.filter((v) => v.run !== v.latest)) {
-      const r = list.find((r) => r.id === v.latest);
-      if (r)
-        note.append(
-          el(
-            "small",
-            label(r.url) +
-              " · " +
-              r.state +
-              (v.run ? "，沿用 #" + v.run : "，未计入"),
-          ),
-        );
-    }
+    groupProgress(data.versions, projects, keep);
   }
   if (!keep) {
     $("#q").value = "";
@@ -174,6 +152,130 @@ async function load(id, keep = false, requested = orgId) {
   render();
   if (run) updateDiff(keep);
 }
+
+function isScanning(r) {
+  return r.state === "扫描中" || r.state === "下载中";
+}
+
+// Keep coverage (last successful run) separate from the live state of each project.
+function groupProgress(versions, projects, keep) {
+  const panel = $("#scanProgress"),
+    list = $("#scanList");
+  if (!keep) panel.open = false;
+  const covered = versions.filter((v) => v.run).length;
+  $("#coverage").textContent = versions.length
+    ? `已覆盖 ${covered} / ${versions.length} 个项目，按各仓库最近一次成功扫描汇总。`
+    : "当前组织还没有项目。可批量导入仓库，或在其他组织的「管理项目」里转移项目。";
+
+  const groups = { live: [], issue: [], waiting: [], done: [] };
+  for (const v of versions) {
+    const r = projects.get(v.url);
+    if (!r) continue;
+    const kind =
+      isScanning(r) && r.id !== v.run
+        ? "live"
+        : v.run === v.latest
+          ? "done"
+          : pending(r)
+            ? "waiting"
+            : "issue";
+    groups[kind].push({ r, baseline: v.run, kind });
+  }
+  const { live, issue, waiting, done } = groups;
+  const inProgress = live.length + waiting.length;
+  const finished = !inProgress && !issue.length;
+  panel.hidden = finished && !panel.open;
+  if (panel.hidden) {
+    list.replaceChildren();
+    panel.ontoggle = null;
+    return;
+  }
+  const currentRun = live[0]?.r;
+  const mode = inProgress ? "live" : issue.length ? "issue" : "done";
+  panel.dataset.mode = mode;
+  const title = $("#scanNow");
+  const text =
+    currentRun?.state ||
+    (inProgress ? "等待扫描" : issue.length ? "扫描需关注" : "扫描完成");
+  const name = currentRun ? label(currentRun.url) : "";
+  const key = text + (currentRun?.id ?? "");
+  if (title.dataset.label !== key) {
+    title.dataset.label = key;
+    title.replaceChildren(
+      glyph(mode === "live" ? "scan" : mode === "issue" ? "warn" : "ok"),
+      el("b", text),
+    );
+    if (name) {
+      const repo = el("span", name);
+      repo.title = currentRun.url;
+      title.append(repo);
+    }
+  }
+  const totals = $("#scanTotals"),
+    bar = $("#scanTrack");
+  totals.replaceChildren();
+  bar.hidden = !inProgress;
+  bar.replaceChildren();
+  for (const [kind, caption] of [
+    ["done", "已完成"],
+    ["live", "进行中"],
+    ["waiting", "排队中"],
+    ["issue", "需关注"],
+  ]) {
+    const count = groups[kind].length;
+    if (!count && kind !== "done") continue;
+    const stat = el("span", caption, kind);
+    stat.append(el("b", formatCount(count)));
+    totals.append(stat);
+    if (count && inProgress) {
+      const segment = el("i", null, kind);
+      segment.style.flexGrow = count;
+      bar.append(segment);
+    }
+  }
+  // Mask one slot per project only while the slots are large enough to distinguish.
+  bar.style.setProperty("--slots", versions.length <= 40 ? versions.length : 1);
+  function showList() {
+    const scroll = list.scrollTop;
+    const focused = list.contains(document.activeElement)
+      ? document.activeElement.href
+      : null;
+    const entries = [
+      ...live,
+      ...issue,
+      ...waiting.sort((a, b) => a.r.id - b.r.id),
+      ...done,
+    ];
+    const nodes = entries.map(({ r, kind, baseline }) => {
+      const link = el("a", null, kind);
+      link.href = "#run-" + r.id;
+      link.title = r.url + " · " + (r.ref || "默认分支");
+      const state = kind === "issue" ? "需关注" : r.state;
+      const note =
+        baseline === r.id
+          ? "已计入"
+          : baseline
+            ? "沿用 #" + baseline
+            : "未计入";
+      link.append(el("span", state), el("b", label(r.url)), el("small", note));
+      if (kind === "issue") link.append(el("small", r.state, "reason"));
+      return link;
+    });
+    list.replaceChildren(...nodes);
+    list.scrollTop = scroll;
+    if (focused)
+      (
+        nodes.find((n) => n.href === focused) || panel.querySelector("summary")
+      ).focus({ preventScroll: true });
+  }
+  panel.ontoggle = () => {
+    if (panel.open) showList();
+    else if (finished) panel.hidden = true;
+  };
+  if (panel.open) showList();
+  else list.replaceChildren();
+}
+
 function render() {
   const scope = $("#scope").selectedIndex,
     status = $("#status"),
@@ -435,6 +537,7 @@ function initAppearance() {
     renameGroup: "edit",
   }))
     $("#" + id).prepend(glyph(icon));
+  $(".scanExpand").append(glyph("down"));
   $(".groupSelect").prepend(glyph("org"));
   $(".searchBox").prepend(glyph("search"));
   $("#allAlgs").onclick = () => {
