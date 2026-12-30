@@ -28,3 +28,8 @@ CipherAtlas-diff-*.json
 # Local research and screenshots. Public mockups belong in docs/demo.
 /examples/
 /field/
+
+# Local runtime observations
+atlas-events*.json
+otlp*.json
+atlas-example*.json

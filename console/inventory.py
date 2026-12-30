@@ -3,6 +3,7 @@
 import shutil
 import threading
 
+import governance
 from access import audit
 
 CLEAN = threading.Lock()
@@ -97,6 +98,8 @@ def change(c, x, actor, action):
         raise ValueError("项目归属已变更，请刷新")
     if action == "move":
         dest = org(c, x["to"])
+        if dest["id"] != int(x["from"]):
+            governance.source_tasks(c, url, dest["id"])
         c.execute("UPDATE projects SET org=? WHERE url=?", (dest["id"], url))
         audit(
             c,
@@ -117,6 +120,7 @@ def change(c, x, actor, action):
             f"UPDATE highwater SET last=max(last,coalesce((SELECT max(id) FROM {table}),0)) WHERE name=?",
             (table,),
         )
+    governance.source_tasks(c, url)
     c.execute("INSERT INTO trash SELECT id FROM runs WHERE url=?", (url,))
     c.execute(
         "DELETE FROM edits WHERE hit IN (SELECT id FROM hits WHERE run IN (SELECT id FROM runs WHERE url=?))",

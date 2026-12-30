@@ -393,6 +393,7 @@ function render() {
 async function review(r) {
   const history = await api("history/" + r.id);
   selected = r;
+  $("#issueHit").disabled = r.status === "误报";
   const source = await api("source/" + r.id).catch(() => []);
   $("#source").replaceChildren(
     ...source.map(([n, s]) =>
@@ -431,6 +432,7 @@ $("#edit").onsubmit = async (e) => {
     $("#review").close();
     if ($("#treeDialog").open) $("#treeDialog").close();
     await load(current.id, true);
+    $("#gov").dispatchEvent(new Event("reviewed"));
   } catch (err) {
     alert(err.message);
   }

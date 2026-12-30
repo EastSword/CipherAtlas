@@ -11,6 +11,7 @@
     type="image/svg+xml"
   />
   <link rel="stylesheet" href="/explore.css" />
+  <link rel="stylesheet" href="/govern.css" />
   <body class="locked">
     <div id="gate">
       <div class="loginPanel">
@@ -209,6 +210,13 @@
         <div id="view" hidden>
           <div class="row">
             <h1 id="project"></h1>
+            <button
+              id="govOpen"
+              class="plain"
+              title="当前组织的运行观测、资产与迁移任务"
+            >
+              运行与迁移
+            </button>
             <button id="manageProject" class="plain admin">管理项目</button
             ><button id="renameGroup" class="plain admin">组织改名</button
             ><button id="timer" class="plain admin">定时扫描</button
@@ -441,6 +449,176 @@
         基于静态语法树。路径展示可解析的路由与候选调用关系。同函数出现多个算法不代表执行顺序或数据流。点击调用查看源码和置信依据。
       </p>
     </dialog>
+    <dialog id="gov" aria-labelledby="govHeading">
+      <div class="row ghTitle">
+        <h2 id="govHeading">运行与迁移 <small id="govOrg"></small></h2>
+        <button class="plain admin" id="eventOpen">导入观测</button
+        ><button class="plain cancel">关闭</button>
+      </div>
+      <div id="gCards"></div>
+      <div class="row gTools">
+        <div id="gTabs">
+          <button data-page="chains">调用链</button
+          ><button data-page="services">服务关联</button
+          ><button data-page="assets">证书与密钥</button
+          ><button data-page="tasks">迁移任务</button>
+        </div>
+        <input
+          id="gQuery"
+          type="search"
+          placeholder="搜索"
+          aria-label="搜索当前列表"
+        />
+        <button class="plain admin" id="assetOpen">登记资产</button>
+      </div>
+      <div id="gContent"></div>
+      <p class="hint" id="gHint"></p>
+    </dialog>
+    <dialog id="observeDialog">
+      <form id="observeForm">
+        <h2>导入运行观测</h2>
+        <p class="hint">
+          仅接收脱敏后的事件数组，每批最多 500 条、480 KB。可使用
+          scripts/atlas_events.py 转换 OTLP JSON。请勿包含请求内容、凭据或私钥。
+        </p>
+        <label
+          >选择 JSON 文件<input
+            type="file"
+            id="obsFile"
+            accept=".json,application/json"
+        /></label>
+        <label
+          >或粘贴事件数组<textarea
+            id="obsText"
+            required
+            placeholder='[{"env":"staging","service":"checkout",…}]'
+            spellcheck="false"
+          ></textarea>
+        </label>
+        <div class="row">
+          <button type="button" id="obsExample" class="quiet">下载示例</button
+          ><button class="plain cancel" type="button">取消</button
+          ><button>导入</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="bindDialog">
+      <form id="bindForm">
+        <h2>关联服务与项目</h2>
+        <p class="hint" id="bindLabel"></p>
+        <label>当前组织的项目<select name="url"></select></label
+        ><label>服务负责人<input name="owner" maxlength="64" /></label>
+        <p class="hint">
+          仅当提交号和接口路径都匹配时，才展示静态代码位置。调整绑定会影响历史观测的关联展示。
+        </p>
+        <div class="row">
+          <button class="plain cancel" type="button">取消</button
+          ><button>保存关联</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="assetDialog">
+      <form id="assetForm">
+        <h2>登记资产</h2>
+        <p class="hint">
+          只记录公开证书或密钥别名和版本。请勿粘贴私钥、对称密钥、令牌或连接串。
+        </p>
+        <div class="gDuo">
+          <label
+            >资产类别<select name="kind">
+              <option>证书</option>
+              <option>密钥</option>
+            </select></label
+          >
+          <label
+            >部署环境<input
+              name="env"
+              required
+              placeholder="production"
+              maxlength="48"
+          /></label>
+        </div>
+        <label id="pemBox"
+          >单张公钥证书（PEM）<input
+            id="pemFile"
+            type="file"
+            accept=".pem,.crt,.cer"
+        /></label>
+        <div id="keyBox">
+          <div class="gDuo">
+            <label
+              >密钥别名<input name="name" placeholder="orders-sign" /></label
+            ><label>版本<input name="version" placeholder="v2" /></label>
+          </div>
+          <div class="gDuo">
+            <label>密钥算法<input name="algorithm" placeholder="RSA" /></label
+            ><label>计划轮换日<input name="due" type="date" /></label>
+          </div>
+        </div>
+        <label>责任人<input name="owner" required maxlength="64" /></label>
+        <div class="row">
+          <button class="plain cancel" type="button">取消</button
+          ><button>保存</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="retireDialog">
+      <form id="retireForm">
+        <h2>记录资产退役</h2>
+        <p id="retireName"></p>
+        <p class="hint">
+          这项操作只更新本机台账，不会在外部吊销证书或禁用密钥。请确认退役已执行。后续如观测到使用记录，系统将提示异常。
+        </p>
+        <label>替代资产<select name="replacement"></select></label>
+        <div class="row">
+          <button class="plain cancel" type="button">取消</button
+          ><button>确认已退役</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="taskDialog">
+      <form id="taskForm">
+        <h2>创建迁移任务</h2>
+        <p class="hint" id="taskSource"></p>
+        <label>任务标题<input name="title" required maxlength="160" /></label>
+        <div class="gDuo">
+          <label>责任人<input name="owner" required maxlength="64" /></label
+          ><label>截止日期<input name="due" type="date" required /></label>
+        </div>
+        <label
+          >验收条件<textarea
+            name="note"
+            maxlength="400"
+            required
+            placeholder="例如，新版本完成签名与验签联调，并留存回归报告"
+          ></textarea>
+        </label>
+        <div class="row">
+          <button class="plain cancel" type="button">取消</button
+          ><button>创建任务</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="stepDialog">
+      <form id="stepForm">
+        <h2>更新迁移进度</h2>
+        <p class="hint" id="stepName"></p>
+        <label>下一状态<select name="state"></select></label
+        ><label
+          >处理说明<textarea name="note" maxlength="400" required></textarea>
+        </label>
+        <label
+          >验证凭据编号<input
+            name="proof"
+            maxlength="200"
+            placeholder="完成时必填，如验证报告编号或变更单号"
+        /></label>
+        <div class="row">
+          <button class="plain cancel" type="button">取消</button
+          ><button>更新</button>
+        </div>
+      </form>
+    </dialog>
     <dialog id="import">
       <form id="new">
         <h2>批量导入仓库</h2>
@@ -571,7 +749,12 @@
     </dialog>
     <dialog id="review">
       <form id="edit">
-        <h2>复核算法判断</h2>
+        <div class="row">
+          <h2>复核算法判断</h2>
+          <button id="issueHit" type="button" class="plain admin">
+            创建迁移任务
+          </button>
+        </div>
         <p id="original"></p>
         <div id="proof"></div>
         <pre id="source"></pre>
@@ -626,13 +809,15 @@
           <button class="plain" type="button" id="unassign">移出组织</button
           ><button>转移项目</button>
         </div>
-        <p class="hint">移出组织后，项目保存在「未分组」，扫描计划继续运行。</p>
+        <p class="hint">
+          转移时源码任务随项目移动，服务关联会解除，运行记录留在原组织。移出后项目归入「未分组」，扫描计划继续运行。
+        </p>
       </form>
       <details>
         <summary class="danger">删除本地项目</summary>
         <form id="purge">
           <p>
-            将永久删除本机扫描记录、复核、计划和克隆文件。保留审计日志和托管连接，远程仓库不受影响。
+            将永久删除本机扫描记录、复核、源码迁移任务、计划和克隆文件。保留运行观测、审计日志和托管连接，远程仓库不受影响。
           </p>
           <label id="verifyTitle">输入仓库名称</label
           ><input name="confirm" required autocomplete="off" />
@@ -810,6 +995,7 @@
     <script src="/app.js"></script>
     <script src="/platform.js"></script>
     <script src="/explore.js"></script>
+    <script src="/govern.js"></script>
     <script src="/workspace.js"></script>
   </body>
 </html>

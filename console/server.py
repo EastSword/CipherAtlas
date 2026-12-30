@@ -18,6 +18,7 @@ from urllib.parse import urlsplit
 import access
 import compare
 import connections
+import governance
 import inventory
 import jobs
 import lineage
@@ -60,6 +61,7 @@ def init():
 
         jobs.init(c)
         inventory.init(c)
+        governance.init(c)
         access.init(c)
     inventory.cleanup(db, ROOT)
 
@@ -372,6 +374,9 @@ def revise(x, actor="本机"):
 
 def query(route):
     with db() as c:
+        if m := re.fullmatch(r"/api/govern/(\d+)", route):
+            c.execute("BEGIN")
+            return governance.summary(c, int(m[1]))
         if route == "/api/orgs":
             return [
                 dict(r)
@@ -497,6 +502,8 @@ class Handler(BaseHTTPRequestHandler):
             "/workspace.css": ("workspace.css", "text/css"),
             "/explore.js": ("explore.js", "text/javascript"),
             "/explore.css": ("explore.css", "text/css"),
+            "/govern.js": ("govern.js", "text/javascript"),
+            "/govern.css": ("govern.css", "text/css"),
             "/app.js": ("app.js", "text/javascript"),
             "/platform.js": ("platform.js", "text/javascript"),
             "/style.css": ("style.css", "text/css"),
@@ -538,6 +545,8 @@ class Handler(BaseHTTPRequestHandler):
         audit_target = ""
         action = self.path.removeprefix("/api/")
         if not self.path.startswith("/api/") or action not in {
+            *governance.ACTIONS,
+            "trace",
             "setup",
             "login",
             "logout",
@@ -600,6 +609,7 @@ class Handler(BaseHTTPRequestHandler):
                     "edit",
                     "lookup",
                     "export",
+                    "trace",
                 }:
                     access.audit(c, actor, action, "", "拒绝")
                     return self.reply({"error": "需要管理员权限"}, 403)
@@ -615,6 +625,10 @@ class Handler(BaseHTTPRequestHandler):
                     output = access.manage(c, user, action, x)
                     if action in {"logout", "password"}:
                         self.cookie = ""
+                elif action in governance.ACTIONS:
+                    output = governance.change(c, action, x, actor)
+                elif action == "trace":
+                    output = governance.trace(c, int(x["org"]), x["trace"], x["env"])
                 elif action == "edit":
                     revise(x, actor)
                     output = {}
