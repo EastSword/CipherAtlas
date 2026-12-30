@@ -191,6 +191,8 @@ field("#new", "account").onchange = pick;
 async function openImport(r) {
   const form = $("#new");
   form.reset();
+  options(form.elements.org, groupOptions());
+  form.elements.org.value = orgId;
   accounts(await info(), form.elements.account, r?.account);
   options(form.elements.minutes, [
     ["仅扫描一次", 0],
@@ -224,6 +226,7 @@ $("#new").onsubmit = (e) => {
   busy(e.submitter, async () => {
     const result = await api("batch", {
       items,
+      org: Number(x.org),
       account: x.account,
       token: x.token,
       minutes: Number(x.minutes),
@@ -471,7 +474,11 @@ function showDelta() {
 }
 $("#deltaPath").oninput = showDelta;
 $("#deltaType").onchange = $("#deltaAlg").onchange = showDelta;
-$("#exportDiff").onclick = () => {
+$("#exportDiff").onclick = async () => {
+  await api("export", {
+    kind: "diff",
+    ids: [deltaData.base.id, deltaData.target.id],
+  });
   const a = el("a");
   a.download =
     "CipherAtlas-diff-" +
@@ -491,9 +498,15 @@ async function route() {
   const hash = location.hash;
   const pair = hash.match(/^#diff-(\d+)-(\d+)$/);
   if (!$("#diff").hidden) tab(false);
-  await load(pair ? Number(pair[2]) : Number(hash.slice(5)));
+  const org = hash.match(/^#org-(\d+)$/);
+  await load(
+    pair ? Number(pair[2]) : org ? null : Number(hash.slice(5)),
+    false,
+    org ? Number(org[1]) : 0,
+  );
   if (
     pair &&
+    current?.url &&
     versions.some((v) => v.id === Number(pair[1])) &&
     versions.some((v) => v.id === Number(pair[2]))
   ) {
@@ -502,12 +515,24 @@ async function route() {
     tab(true);
   }
 }
-route().catch((e) => ($("#empty").textContent = e.message));
-window.addEventListener("hashchange", route);
+
+window.addEventListener("hashchange", () => {
+  if (session?.name) route();
+});
 setInterval(async () => {
+  if (!session?.name) return;
+  const who = await api("session");
+  if (who.name !== session.name) {
+    location.reload();
+    return;
+  }
   if ($("#queue").open) return refreshRecent();
   if ($("dialog[open]")) return;
   if (runs.some(pending)) return load(current?.id, true);
   const latest = await api("runs");
-  if (latest[0]?.id !== runs[0]?.id) await load(current?.id, true);
+  if (
+    latest.length !== runs.length ||
+    latest.some((r, i) => r.id !== runs[i]?.id || r.org !== runs[i]?.org)
+  )
+    await load(current?.id, true);
 }, 4500);

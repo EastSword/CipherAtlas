@@ -1,10 +1,18 @@
 [project]
 name = "cipheratlas"
-version = "0.2.0"
+version = "0.3.0"
 license = "MIT"
 description = "Local inventory and change review for cryptographic API usage"
 requires-python = ">=3.11"
-dependencies = ["cryptogrep", "keyring>=25,<26", "tree-sitter-language-pack==2.2.0", "tree-sitter==0.27.0","httpx>=0.28,<1"]
+dependencies = [
+    "cryptogrep",
+    "keyring>=25,<26",
+    "tree-sitter-language-pack==2.2.0",
+    "tree-sitter==0.27.0",
+    "httpx>=0.28,<1",
+    "argon2-cffi>=23.1,<26",
+    "zxcvbn>=4.5,<5",
+]
 [tool.uv.sources]
 cryptogrep = {path = "cryptogrep",editable = true}
 [dependency-groups]

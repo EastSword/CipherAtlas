@@ -15,3 +15,6 @@ dist/
 /examples/
 /field/*
 !/field/versions.png
+
+!/field/organization.png
+setup-code.txt

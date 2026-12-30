@@ -28,6 +28,7 @@ async function api(path, body) {
       : {},
   );
   const value = await response.json();
+  if (response.status === 401) location.reload();
   if (!response.ok) throw Error(value.error || "读取失败");
   return value;
 }
@@ -39,21 +40,44 @@ function options(node, values) {
 function label(url) {
   return new URL(url).pathname.slice(1);
 }
-async function load(id, keep = false) {
+let orgId = 0,
+  groups = [],
+  session;
+const groupOptions = () =>
+  groups.map((g) => [g.name + "  (" + g.projects + ")", g.id]);
+async function load(id, keep = false, requested = orgId) {
   const epoch = ++loading,
-    list = await api("runs");
+    [list, orgs] = await Promise.all([api("runs"), api("orgs")]);
   if (epoch !== loading) return;
-  const run = list.find((r) => r.id === id) || list[0];
-  if (!run) return;
-  const data = await api("run/" + run.id);
+  const run = list.find((r) => r.id === id);
+  const gid =
+    run?.org ?? (orgs.some((g) => g.id === requested) ? requested : 0);
+  const data = await api(run ? "run/" + run.id : "org/" + gid);
   if (epoch !== loading) return;
   runs = list;
-  current = run;
-  rows = data;
-  window.history.replaceState(null, "", "#run-" + run.id);
+  groups = orgs;
+  orgId = gid;
+  options($("#group"), groupOptions());
+  $("#group").value = gid;
+  current = run || { id: null, org: gid, state: "完成", ...data };
+  rows = run ? data : data.rows;
+  window.history.replaceState(null, "", run ? "#run-" + id : "#org-" + gid);
   $("#empty").hidden = true;
   $("#view").hidden = false;
-  const projects = [...new Set(runs.map((r) => r.url))];
+  $("#summary").classList.toggle("here", !run);
+  for (const selector of [
+    "#manageProject",
+    "#timer",
+    "#again",
+    ".tabs",
+    ".meta",
+  ])
+    $(selector).hidden = !run;
+  $("#renameGroup").hidden = !!run || !gid;
+  $("#groupNote").hidden = !!run;
+  const projects = [
+    ...new Set(runs.filter((r) => r.org === gid).map((r) => r.url)),
+  ];
   $("#repoCount").textContent = "项目　" + projects.length;
   $("nav").replaceChildren();
   for (const url of projects) {
@@ -64,32 +88,77 @@ async function load(id, keep = false) {
         "small",
         new URL(url).host +
           " · " +
-          (latest.state === "完成" ? latest.total + " 条" : latest.state),
+          (latest.state === "完成"
+            ? latest.total + " 条原始记录"
+            : latest.state),
       ),
     );
     btn.onclick = () => load(latest.id);
     $("nav").append(btn);
   }
-  $("#project").textContent = label(run.url);
-  options(
-    $("#version"),
-    runs
-      .filter((r) => r.url === run.url)
-      .map((r) => [
-        (r.sha || "等待提交").slice(0, 10) +
-          " · " +
-          (r.ref || "默认分支") +
-          " · " +
-          r.created +
-          " UTC · " +
-          r.origin,
-        r.id,
-      ]),
-  );
-  $("#version").value = run.id;
-  $("#version").title = run.sha || "";
-  $("#state").textContent =
-    run.state + "　" + run.files + " 个源文件 · 跳过 " + run.skipped;
+  if (run) {
+    $("#project").textContent = label(run.url);
+    options(
+      $("#version"),
+      runs
+        .filter((r) => r.url === run.url)
+        .map((r) => [
+          (r.sha || "等待提交").slice(0, 10) +
+            " · " +
+            (r.ref || "默认分支") +
+            " · " +
+            r.created +
+            " UTC · " +
+            r.origin,
+          r.id,
+        ]),
+    );
+    $("#version").value = run.id;
+    $("#version").title = run.sha || "";
+    $("#state").textContent =
+      run.state +
+      "　" +
+      run.files +
+      " 个源文件 · 跳过 " +
+      run.skipped +
+      " · 规则 v" +
+      run.policy;
+  } else {
+    diffRequest++;
+    $("#diff").hidden = true;
+    $("#inventory").hidden = false;
+    $("#overview").classList.add("chosen");
+    $("#changes").classList.remove("chosen");
+    $("#project").textContent = data.group.name + " · 组织总览";
+    const ok = data.versions.filter((v) => v.run).length;
+    const note = $("#groupNote");
+    note.replaceChildren(
+      el(
+        "p",
+        projects.length
+          ? "已汇总 " +
+              ok +
+              " / " +
+              projects.length +
+              " 个项目 · 每个仓库仅取最近一次成功扫描，跨分支和标签去重。"
+          : "当前组织还没有项目。可批量导入仓库，或在其他组织的「管理项目」里转移项目。",
+        "hint",
+      ),
+    );
+    for (const v of data.versions.filter((v) => v.run !== v.latest)) {
+      const r = list.find((r) => r.id === v.latest);
+      if (r)
+        note.append(
+          el(
+            "small",
+            label(r.url) +
+              " · " +
+              r.state +
+              (v.run ? "，沿用 #" + v.run : "，未计入"),
+          ),
+        );
+    }
+  }
   if (!keep) {
     $("#q").value = "";
     $("#scope").selectedIndex = 0;
@@ -101,7 +170,7 @@ async function load(id, keep = false) {
   options($("#alg"), [["全部算法", ""], ...algs.map((a) => [a, a])]);
   if (keep && algs.includes(old)) $("#alg").value = old;
   render();
-  updateDiff(keep);
+  if (run) updateDiff(keep);
 }
 function render() {
   const scope = $("#scope").selectedIndex,
@@ -118,7 +187,10 @@ function render() {
     ["算法未知", dist.get("未知") || 0],
     ["待复核", valid.filter((r) => r.status === "待复核").length],
   ];
-  $("article").replaceChildren(
+  if (!current.url)
+    metrics.splice(1, 0, ["涉及项目", new Set(valid.map((r) => r.url)).size]);
+  $("#metrics").classList.toggle("five", !current.url);
+  $("#metrics").replaceChildren(
     ...metrics.map(([name, num]) => {
       const d = el("div");
       d.append(el("small", name), el("b", num));
@@ -148,7 +220,7 @@ function render() {
     (r) =>
       (!status.selectedIndex || r.status === status.value) &&
       (!$("#alg").value || r.effective === $("#alg").value) &&
-      [r.path, r.symbol, r.lib, r.effective, r.note]
+      [r.url, r.path, r.symbol, r.lib, r.effective, r.note]
         .join(" ")
         .toLowerCase()
         .includes(q),
@@ -166,13 +238,24 @@ function render() {
       s = el("td"),
       p = el("td"),
       e = el("td");
+    if (r.engine_alg && r.engine_alg !== r.alg)
+      a.append(el("small", "引擎 " + r.engine_alg));
     if (r.effective !== r.alg) a.append(el("small", "原判 " + r.alg));
     s.append(el("code", r.symbol), el("small", r.lib + " · " + r.op));
     const link = el("a", r.path + ":" + r.line + ":" + r.col);
+    const repo = r.url || current.url;
+    if (r.url)
+      p.append(
+        button(
+          label(r.url) + " · " + r.sha.slice(0, 8),
+          () => load(r.run),
+          "jump",
+        ),
+      );
     link.href =
-      current.url +
-      (new URL(current.url).host === "github.com" ? "/blob/" : "/-/blob/") +
-      current.sha +
+      repo +
+      (new URL(repo).host === "github.com" ? "/blob/" : "/-/blob/") +
+      (r.sha || current.sha) +
       "/" +
       r.path.split("/").map(encodeURIComponent).join("/") +
       "#L" +
@@ -203,7 +286,14 @@ async function review(r) {
     ),
   );
   $("#original").textContent =
-    r.path + ":" + r.line + " · " + r.symbol + " · 原始判断 " + r.alg;
+    (r.url ? label(r.url) + " · " : "") +
+    r.path +
+    ":" +
+    r.line +
+    " · " +
+    r.symbol +
+    " · 原始判断 " +
+    r.alg;
   const f = $("#edit").elements;
   f.alg.value = r.effective;
   f.status.value = r.rev ? r.status : "已确认";
@@ -245,14 +335,36 @@ $("#next").onclick = () => {
   page++;
   render();
 };
-$("#download").onclick = () => {
+$("#download").onclick = async () => {
+  await api("export", {
+    kind: current.url ? "run" : "org",
+    ids: [current.id ?? orgId],
+  });
   const a = el("a");
   a.href = URL.createObjectURL(
-    new Blob([JSON.stringify({ run: current, findings: rows }, null, 2)], {
-      type: "application/json",
-    }),
+    new Blob(
+      [
+        JSON.stringify(
+          current.url
+            ? { run: current, findings: rows }
+            : {
+                organization: current.group,
+                versions: current.versions,
+                findings: rows,
+              },
+          null,
+          2,
+        ),
+      ],
+      {
+        type: "application/json",
+      },
+    ),
   );
-  a.download = "CipherAtlas-inventory-" + (current.sha || current.id) + ".json";
+  a.download =
+    "CipherAtlas-inventory-" +
+    (current.sha || current.id || "org-" + orgId) +
+    ".json";
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 };

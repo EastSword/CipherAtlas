@@ -1,0 +1,221 @@
+"""Test API access and destructive workflows in a new disposable catalog."""
+
+import json
+import secrets
+import threading
+
+import httpx
+import inventory
+import jobs
+import policy
+import pytest
+import server as app
+
+URL = "https://github.com/example/repo"
+
+
+@pytest.fixture
+def local(tmp_path, monkeypatch):
+    monkeypatch.setattr(app, "ROOT", tmp_path)
+    monkeypatch.setenv("CG_DATA", str(tmp_path))
+    app.init()
+    with app.ThreadingHTTPServer(("127.0.0.1", 0), app.Handler) as server:
+        host = "127.0.0.1:" + str(server.server_port)
+        monkeypatch.setattr(app, "HOST", host)
+        base = "http://" + host
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            with httpx.Client(
+                base_url=base + "/api/", headers={"Origin": base}, trust_env=False
+            ) as client:
+                yield client
+        finally:
+            server.shutdown()
+            thread.join()
+
+
+def initialize(client):
+    user = {"name": "tester", "password": secrets.token_urlsafe(26)}
+    code = (app.ROOT / "setup-code.txt").read_text()
+    result = client.post("setup", json={**user, "code": code})
+    assert result.status_code == 200
+    assert (
+        "HttpOnly" in result.headers["set-cookie"]
+        and "SameSite=Strict" in result.headers["set-cookie"]
+    )
+    assert not (app.ROOT / "setup-code.txt").exists()
+    return user
+
+
+def test_session_and_permissions(local):
+    for url in [
+        "settings",
+        "orgs",
+        "rules",
+        "runs",
+        "run/1",
+        "source/1",
+        "diff/1/2",
+        "audit/0",
+    ]:
+        assert local.get(url).status_code == 401
+    assert local.post("batch", json={"url": URL}).status_code == 401
+    code = (app.ROOT / "setup-code.txt").read_text()
+    payload = {"code": code, "name": "tester", "password": "12345678901234567890"}
+    assert local.post("setup", json=payload).status_code == 400
+    assert local.post("setup", json={**payload, "code": "bad"}).status_code == 403
+    owner = initialize(local)
+    assert local.post("setup", json=payload).status_code == 403
+    assert (
+        local.post(
+            "logout", headers={"Origin": "https://example.org"}, json={}
+        ).status_code
+        == 403
+    )
+    person = {"name": "reader", "password": secrets.token_urlsafe(25)}
+    assert local.post(
+        "reviewer",
+        json={
+            "name": person["name"],
+            "new": person["password"],
+            "password": owner["password"],
+        },
+    ).is_success
+    assert local.post("logout", json={}).is_success
+    assert local.get("orgs").status_code == 401
+    assert local.post("login", json=person).is_success
+    assert local.get("orgs").is_success
+    assert local.get("settings").status_code == 403
+    assert local.get("audit/0").status_code == 403
+    for route in ("org", "move", "rule", "delete", "batch", "connect"):
+        assert local.post(route, json={}).status_code == 403
+    new = secrets.token_urlsafe(24)
+    assert local.post("password", json={**person, "new": new}).is_success
+    assert local.get("runs").status_code == 401
+    assert local.post("login", json=person).status_code == 403
+    assert local.post("login", json={**person, "password": new}).is_success
+    with app.db() as c:
+        c.execute("UPDATE sessions SET expires=0")
+        dump = "".join(c.iterdump())
+        assert "argon2id" in dump
+        for secret in [owner["password"], person["password"], new, code]:
+            assert secret not in dump
+    assert local.get("runs").status_code == 401
+
+
+def test_login_throttle(local):
+    user = initialize(local)
+    for _ in range(5):
+        assert (
+            local.post("login", json={**user, "password": "wrong"}).status_code == 403
+        )
+    assert local.get("runs").status_code == 401
+    assert local.post("login", json=user).status_code == 403
+    with app.db() as c:
+        assert (
+            c.execute("SELECT count(*) FROM audit WHERE result='锁定'").fetchone()[0]
+            == 1
+        )
+
+
+def test_org_summary_remove_and_delete(local):
+    owner = initialize(local)
+    gid = local.post("org", json={"name": "测试项目"}).json()["id"]
+    batch = local.post(
+        "batch",
+        json={
+            "items": [{"url": URL, "ref": ref} for ref in ["v1", "v2", "main"]],
+            "minutes": 15,
+            "org": gid,
+        },
+    )
+    assert batch.is_success
+    x = {"url": URL, "from": gid, "password": owner["password"], "confirm": "repo"}
+    assert local.post("delete", json=x).status_code == 400
+    with app.db() as c:
+        c.execute(
+            "UPDATE runs SET state=CASE WHEN id=3 THEN '下载失败' ELSE '完成' END"
+        )
+        c.execute(
+            "INSERT INTO hits(run,alg,path,line) VALUES(1,'SHA-1','x.py',1),(2,'未知','y.py',2)"
+        )
+    (app.ROOT / "2").mkdir()
+    (app.ROOT / "2" / "demo.txt").write_text("isolated")
+    assert local.post(
+        "edit",
+        json={"id": 2, "rev": 0, "alg": "SM3", "status": "已修订", "note": "核对"},
+    ).is_success
+    data = local.get(f"org/{gid}").json()
+    assert data["versions"] == [{"url": URL, "run": 2, "latest": 3}]
+    assert [r["effective"] for r in data["rows"]] == ["SM3"]
+    assert local.post("move", json={"url": URL, "from": gid, "to": 0}).is_success
+    assert local.get(f"org/{gid}").json()["rows"] == []
+    assert len(local.get("org/0").json()["rows"]) == 1
+    assert local.post("delete", json=x).status_code == 400
+    x["from"] = 0
+    assert local.post("delete", json={**x, "password": "wrong"}).status_code == 403
+    assert local.post("delete", json={**x, "confirm": "other"}).status_code == 400
+    assert local.post("delete", json=x).json() == {"pending": 0}
+    assert not (app.ROOT / "2").exists()
+    with app.db() as c:
+        for table in ["edits", "hits", "runs", "projects", "schedules", "trash"]:
+            assert c.execute(f"SELECT count(*) FROM {table}").fetchone()[0] == 0
+        assert (
+            c.execute(
+                "SELECT count(*) FROM audit WHERE action='删除本地项目'"
+            ).fetchone()[0]
+            == 1
+        )
+        assert jobs.submit(c, {"url": URL}, app.check)["id"] > 3
+
+
+def test_scan_rule_versions(local, capsys):
+    initialize(local)
+    x = {
+        "lang": "python",
+        "lib": "hashlib",
+        "module": "hashlib",
+        "symbol": "new",
+        "mode": "replace",
+        "alg": "TEST-MODE",
+        "version": 1,
+    }
+    assert (
+        local.post("lookup", json={**x, "q": "new"}).json()["items"][0]["details"][
+            "algorithm"
+        ]["argument"]
+        == 1
+    )
+    assert local.post("rule", json=x).is_success
+    assert local.post("rule", json=x).status_code == 400
+    assert local.post("batch", json={"url": URL}).is_success
+    assert local.post("rule", json={**x, "mode": "exclude", "version": 2}).is_success
+    assert local.post("batch", json={"url": URL, "ref": "v2"}).is_success
+    for run in [1, 2]:
+        root = app.ROOT / str(run)
+        root.mkdir()
+        (root / "probe.py").write_text('import hashlib\nhashlib.new("sha256",b"abc")\n')
+        app.worker(run)
+        _, _, rows = json.loads(capsys.readouterr().out)
+        if run == 1:
+            assert rows[0][6] == "TEST-MODE"
+            assert rows[0][-1] == "SHA-256"
+        else:
+            assert not rows
+    assert (
+        local.post("rule", json={**x, "mode": "reset", "version": 3}).json()["changes"]
+        == []
+    )
+
+
+def test_migration_defaults(local):
+    with app.db() as c:
+        c.execute("INSERT INTO runs(url,state) VALUES(?,'完成')", (URL,))
+    app.init()
+    app.init()
+    with app.db() as c:
+        assert inventory.summary(c, 0)["versions"][0]["url"] == URL
+        for lang, v in policy.catalogs().items():
+            for lib in v["libs"]:
+                assert list(policy.entries(lang, lib))

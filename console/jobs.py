@@ -7,12 +7,14 @@ import time
 from urllib.parse import urlsplit
 
 import connections
+import inventory
+from access import audit
 
 log = logging.getLogger(__name__)
 PERIODS = {15, 60, 360, 1440, 10080}
 TRANSIENT = {}
 WAKE = threading.Event()
-ENGINE = "cg-1.3.0+atlas.2"
+ENGINE = "cg-1.3.0+atlas.3"
 
 
 def init(c):
@@ -36,10 +38,15 @@ def enqueue(c, url, ref, uid, origin):
     ).fetchone()
     if existing:
         return existing[0], False
+    inventory.assign(c, url, None)
+    version = c.execute("SELECT max(id) FROM policies").fetchone()[0]
     i = c.execute(
-        "INSERT INTO runs(url,ref,state,account,origin,engine) VALUES(?,?,'排队中',?,?,?)",
-        (url, ref, uid, origin, ENGINE),
+        """INSERT INTO runs(id,url,ref,state,account,origin,engine,policy)
+        SELECT max(last,coalesce((SELECT max(id) FROM runs),0))+1,?,?,'排队中',?,?,?,? FROM highwater WHERE name='runs'""",
+        (url, ref, uid, origin, ENGINE + f"/v{version}", version),
     ).lastrowid
+    if origin == "定时":
+        audit(c, "调度器", "定时入队", f"#{i} · {url}")
     return i, True
 
 
@@ -57,7 +64,7 @@ def schedule(c, url, ref, uid, minutes, now):
         )
 
 
-def submit(c, x, check, plan_only=False):
+def submit(c, x, check, plan_only=False, actor="本机"):
     items = x.get("items", [x])
     if not isinstance(items, list) or not 1 <= len(items) <= 500:
         raise ValueError("每批请提供 1 到 500 个仓库")
@@ -85,6 +92,15 @@ def submit(c, x, check, plan_only=False):
     new = []
     duplicate = []
     for url, ref in urls:
+        if not plan_only:
+            inventory.assign(c, url, x.get("org"))
+    for url, ref in urls:
+        audit(
+            c,
+            actor,
+            "设置扫描周期" if plan_only else "提交扫描",
+            f"{url} · {ref or '默认分支'} · {int(x.get('minutes', 0))} 分钟",
+        )
         if plan_only or x.get("minutes"):
             schedule(c, url, ref, uid, int(x["minutes"]), now)
         if not plan_only:

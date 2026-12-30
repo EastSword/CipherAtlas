@@ -1,4 +1,4 @@
-"""Single-user local review console. Only scan explicit repositories."""
+"""Authenticated local review console. Only scan explicit repositories."""
 
 import fcntl
 import json
@@ -14,9 +14,12 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
 
+import access
 import compare
 import connections
+import inventory
 import jobs
+import policy
 from cryptogrep.languages import available_languages
 from cryptogrep.scanner import create_scanner
 from loguru import logger
@@ -54,6 +57,9 @@ def init():
         """)
 
         jobs.init(c)
+        inventory.init(c)
+        access.init(c, ROOT)
+    inventory.cleanup(db, ROOT)
 
 
 def check(url, ref):
@@ -165,9 +171,13 @@ def scan(i, url, ref, token):
         )
         files, skipped, rows = json.loads(out.stdout)
         with db() as c:
+            c.execute("BEGIN IMMEDIATE")
+            last = c.execute(
+                "SELECT max(last,coalesce((SELECT max(id) FROM hits),0)) FROM highwater WHERE name='hits'"
+            ).fetchone()[0]
             c.executemany(
-                "INSERT INTO hits(run,path,line,col,symbol,lib,alg,op) VALUES(?,?,?,?,?,?,?,?)",
-                rows,
+                "INSERT INTO hits(id,run,path,line,col,symbol,lib,alg,op,module,engine_alg) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+                ((last + n, *row) for n, row in enumerate(rows, 1)),
             )
             c.execute(
                 "UPDATE runs SET state=?,files=?,skipped=? WHERE id=?",
@@ -191,6 +201,12 @@ def worker(i):
         for suffixes in tomllib.loads(cfg.read_text())["grammars"].values():
             for suffix in suffixes:
                 ext["." + suffix] = name
+    with db() as c:
+        version = c.execute("SELECT policy FROM runs WHERE id=?", (i,)).fetchone()[0]
+        rules = {
+            tuple(r["key"]): r["alg"] for r in policy.snapshot(c, version)["changes"]
+        }
+    ext = {k: v for k, v in ext.items() if (v, "", "", "") not in rules}
     root = ROOT / str(i)
     paths = []
     skipped = 0
@@ -211,6 +227,9 @@ def worker(i):
         skipped += len(result.unreadable)
         for h in result.findings:
             loc = h.location
+            alg = policy.apply(rules, ext[loc.file.path.suffix], h)
+            if not alg:
+                continue
             rows.append(
                 [
                     i,
@@ -219,15 +238,17 @@ def worker(i):
                     loc.start_column,
                     h.symbol,
                     h.library,
-                    h.columns.algorithm or "未知",
+                    alg,
                     h.columns.operation or "—",
+                    h.module,
+                    h.columns.algorithm or "未知",
                 ]
             )
         paths = list(set(paths) - set(result.unreadable))
     print(json.dumps([len(paths), skipped, rows]))
 
 
-def revise(x):
+def revise(x, actor="本机"):
     alg = x["alg"].strip()
     note = x["note"].strip()
     status = x["status"]
@@ -246,6 +267,7 @@ def revise(x):
             raise ValueError("记录已更新，请刷新")
         if status == "已确认" and alg != h["effective"]:
             status = "已修订"
+        access.audit(c, actor, "复核调用", f"#{h['run']} · 命中 {h['id']} · {status}")
         c.execute(
             "INSERT INTO edits(hit,alg,status,note) VALUES(?,?,?,?)",
             (h["id"], alg, status, note),
@@ -254,6 +276,28 @@ def revise(x):
 
 def query(route):
     with db() as c:
+        if route == "/api/orgs":
+            return [
+                dict(r)
+                for r in c.execute(
+                    "SELECT o.*,count(p.url) projects FROM orgs o LEFT JOIN projects p ON p.org=o.id GROUP BY o.id ORDER BY o.id"
+                )
+            ]
+        if m := re.fullmatch(r"/api/org/(\d+)", route):
+            c.execute("BEGIN")
+            return inventory.summary(c, int(m[1]))
+        if route == "/api/rules":
+            return policy.overview(c)
+        if route == "/api/users":
+            return [dict(r) for r in c.execute("SELECT name,role,enabled FROM users")]
+        if m := re.fullmatch(r"/api/audit/(\d{1,9})", route):
+            return [
+                dict(r)
+                for r in c.execute(
+                    "SELECT * FROM audit WHERE id<? ORDER BY id DESC LIMIT 101",
+                    (int(m[1]) or 999999999,),
+                )
+            ]
         if route == "/api/settings":
             return {
                 "hosts": connections.hosts(),
@@ -269,7 +313,7 @@ def query(route):
             return [
                 dict(r)
                 for r in c.execute(
-                    """SELECT r.*,count(h.id) total,count(distinct CASE WHEN h.status!='误报' AND h.effective!='未知' THEN h.effective END) kinds FROM runs r LEFT JOIN current_hits h ON r.id=h.run GROUP BY r.id ORDER BY r.id DESC"""
+                    """SELECT r.*,coalesce(p.org,0) org,count(h.id) total,count(distinct CASE WHEN h.status!='误报' AND h.effective!='未知' THEN h.effective END) kinds FROM runs r LEFT JOIN projects p ON p.url=r.url LEFT JOIN current_hits h ON r.id=h.run GROUP BY r.id ORDER BY r.id DESC"""
                 )
             ]
         if match := re.fullmatch(r"/api/source/(\d+)", route):
@@ -333,6 +377,11 @@ class Handler(BaseHTTPRequestHandler):
             "Cross-Origin-Resource-Policy": "same-origin",
         }.items():
             self.send_header(k, v)
+        if hasattr(self, "cookie"):
+            self.send_header(
+                "Set-Cookie",
+                f"atlas={self.cookie}; Path=/; HttpOnly; SameSite=Strict; Max-Age={access.TTL if self.cookie else 0}",
+            )
         self.end_headers()
         self.wfile.write(data)
 
@@ -341,6 +390,9 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply({}, 403)
         files = {
             "/": ("index.html", "text/html"),
+            "/icon.svg": ("icon.svg", "image/svg+xml"),
+            "/workspace.js": ("workspace.js", "text/javascript"),
+            "/workspace.css": ("workspace.css", "text/css"),
             "/app.js": ("app.js", "text/javascript"),
             "/platform.js": ("platform.js", "text/javascript"),
             "/style.css": ("style.css", "text/css"),
@@ -349,6 +401,24 @@ class Handler(BaseHTTPRequestHandler):
             file, mime = files[self.path]
             return self.reply((BASE / file).read_bytes(), 200, mime)
         try:
+            with db() as c:
+                user = access.identity(c, self.headers)
+                if self.path == "/api/session":
+                    return self.reply(
+                        {
+                            "setup": access.unclaimed(c),
+                            "name": user["name"] if user else None,
+                            "role": user["role"] if user else None,
+                        }
+                    )
+                if not user:
+                    return self.reply({"error": "请先登录"}, 401)
+                if user["role"] != "admin" and self.path.startswith(
+                    ("/api/settings", "/api/audit", "/api/users")
+                ):
+                    return self.reply({"error": "仅管理员可用"}, 403)
+                if re.fullmatch(r"/api/source/\d+", self.path):
+                    access.audit(c, user["name"], "查看源码", self.path.split("/")[-1])
             self.reply(query(self.path))
         except ValueError:
             self.reply({}, 404)
@@ -360,36 +430,149 @@ class Handler(BaseHTTPRequestHandler):
             or self.headers.get("Content-Type") != "application/json"
         ):
             return self.reply({}, 403)
+        actor = "访客"
+        action = self.path.removeprefix("/api/")
+        if not self.path.startswith("/api/") or action not in {
+            "setup",
+            "login",
+            "logout",
+            "password",
+            "reviewer",
+            "toggle",
+            "edit",
+            "org",
+            "move",
+            "delete",
+            "lookup",
+            "rule",
+            "export",
+            "scan",
+            "batch",
+            "schedule",
+            "connect",
+            "repos",
+            "forget",
+        }:
+            return self.reply({}, 404)
         try:
             n = int(self.headers.get("Content-Length", "0"))
             if not 0 < n < 500000:
                 raise ValueError("请求长度错误")
             x = json.loads(self.rfile.read(n))
-            if self.path == "/api/edit":
-                revise(x)
+            if not isinstance(x, dict):
+                raise TypeError("输入格式错误")
+            if action in {"setup", "login"}:
+                with db() as c:
+                    key = access.login(c, x, ROOT, action == "setup")
+                if not key:
+                    return self.reply(
+                        {"error": "凭据无效或登录受限，连续失败 5 次暂停 15 分钟"}, 403
+                    )
+                if action == "setup":
+                    (ROOT / "setup-code.txt").unlink(missing_ok=True)
+                self.cookie = key
                 return self.reply({})
             with db() as c:
-                if self.path in ("/api/scan", "/api/batch", "/api/schedule"):
-                    output = jobs.submit(c, x, check, self.path == "/api/schedule")
-                elif self.path == "/api/connect":
-                    output = connections.connect(c, x)
-                elif self.path == "/api/repos":
-                    output = connections.repos(c, x, check)
-                elif self.path == "/api/forget":
+                if action not in {
+                    "scan",
+                    "batch",
+                    "schedule",
+                    "edit",
+                    "lookup",
+                    "repos",
+                    "connect",
+                }:
                     c.execute("BEGIN IMMEDIATE")
+                user = access.identity(c, self.headers)
+                if not user:
+                    return self.reply({"error": "请先登录"}, 401)
+                actor = user["name"]
+                if user["role"] != "admin" and action not in {
+                    "password",
+                    "logout",
+                    "edit",
+                    "lookup",
+                    "export",
+                }:
+                    access.audit(c, actor, action, "", "拒绝")
+                    return self.reply({"error": "需要管理员权限"}, 403)
+                if action in {
+                    "password",
+                    "delete",
+                    "reviewer",
+                    "toggle",
+                } and not access.check(c, actor, x["password"]):
+                    access.audit(c, actor, action, "密码校验", "失败")
+                    return self.reply({"error": "当前密码有误"}, 403)
+                if action in {"logout", "password", "reviewer", "toggle"}:
+                    output = access.manage(c, user, action, x)
+                    if action in {"logout", "password"}:
+                        self.cookie = ""
+                elif action == "edit":
+                    revise(x, actor)
+                    output = {}
+                elif action in {"scan", "batch", "schedule"}:
+                    output = jobs.submit(c, x, check, action == "schedule", actor)
+                elif action == "connect":
+                    output = connections.connect(c, x)
+                    access.audit(
+                        c,
+                        actor,
+                        "保存托管连接",
+                        output["host"] + " · " + output["login"],
+                    )
+                elif action == "repos":
+                    output = connections.repos(c, x, check)
+                    access.audit(
+                        c,
+                        actor,
+                        "读取仓库列表",
+                        connections.account(c, x["id"])["host"],
+                    )
+                elif action == "forget":
+                    a = connections.account(c, x["id"])
                     output = connections.forget(c, x["id"])
-                else:
-                    return self.reply({}, 404)
-            jobs.WAKE.set()
+                    access.audit(
+                        c, actor, "移除托管连接", a["host"] + " · " + a["login"]
+                    )
+                elif action in {"org", "move", "delete"}:
+                    output = inventory.change(c, x, actor, action)
+                elif action == "lookup":
+                    output = policy.lookup(x)
+                elif action == "rule":
+                    output = policy.configure(c, x, actor)
+                elif action == "export":
+                    kind = {"org": "组织清单", "run": "项目清单", "diff": "版本差异"}[
+                        x["kind"]
+                    ]
+                    access.audit(
+                        c,
+                        actor,
+                        "导出" + kind,
+                        " / ".join(str(int(i)) for i in x["ids"][:2]),
+                    )
+                    output = {}
+            if action == "delete":
+                output["pending"] = inventory.cleanup(db, ROOT)
+            if action in {"batch", "scan", "schedule"}:
+                jobs.WAKE.set()
             self.reply(output)
-        except (KeyError, TypeError, AttributeError, json.JSONDecodeError):
-            self.reply({"error": "格式错误"}, 400)
-        except ValueError as e:
-            self.reply(
-                {"error": str(e) if not str(e).isascii() else "输入格式错误"}, 400
-            )
-        except Exception:  # noqa: BLE001 - keep private server details out of local API responses
-            self.reply({"error": "请求未完成，请检查连接与本地存储"}, 500)
+        except Exception as err:  # noqa: BLE001 - sanitize errors at the HTTP boundary
+            with db() as c:
+                access.audit(c, actor, action, "", "失败")
+            if isinstance(
+                err, (KeyError, TypeError, AttributeError, ValueError, OverflowError)
+            ):
+                self.reply(
+                    {
+                        "error": str(err)
+                        if isinstance(err, ValueError) and not str(err).isascii()
+                        else "输入格式错误"
+                    },
+                    400,
+                )
+            else:
+                self.reply({"error": "请求未完成，请检查连接与本地存储"}, 500)
 
 
 if __name__ == "__main__":
