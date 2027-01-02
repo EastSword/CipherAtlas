@@ -11,6 +11,7 @@
     type="image/svg+xml"
   />
   <link rel="stylesheet" href="/explore.css" />
+  <link rel="stylesheet" href="/artifacts.css" />
   <link rel="stylesheet" href="/govern.css" /><link
     rel="stylesheet"
     href="/guide.css"
@@ -267,7 +268,9 @@
           <div class="tabs">
             <button id="overview" class="chosen">资产清单</button
             ><button id="changes">版本对比</button>
+            <button id="artTab">制品证据</button>
           </div>
+          <section id="artPanel" hidden></section>
           <div id="diff" hidden>
             <div class="row baselines">
               <label>基准版本<select id="before"></select></label><span>→</span
@@ -546,7 +549,7 @@
         <h2>导入运行观测</h2>
         <p class="hint">
           仅接收脱敏后的事件数组，每批最多 500 条、480 KB。可使用
-          scripts/atlas_events.py 转换 OTLP JSON。请勿包含请求内容、凭据或私钥。
+          scripts/atlas_events.py 转换 OTLP JSON。关联制品时请带上 commit、artifact 和镜像的 manifest。请勿包含请求内容、凭据或私钥。
         </p>
         <label
           >选择 JSON 文件<input
@@ -1069,6 +1072,7 @@
     <script src="/explore.js"></script>
     <script src="/govern.js"></script>
     <script src="/guide.js"></script>
+    <script src="/artifacts.js"></script>
     <script src="/workspace.js"></script>
   </body>
 </html>

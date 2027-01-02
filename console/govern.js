@@ -322,6 +322,18 @@
           );
       }
       if (facts.children.length) body.append(facts);
+      if (r.artifact || r.manifest) {
+        const identity = el("details");
+        identity.append(el("summary", "运行制品标识"));
+        for (const [name, value] of [
+          ["提交", r.commit],
+          ["文件", r.artifact],
+          ["平台 manifest", r.manifest],
+        ]) {
+          if (value) identity.append(el("p", name + " · " + value));
+        }
+        body.append(identity);
+      }
       if (r.links.length) {
         const locations = el("details");
         locations.append(
@@ -793,7 +805,7 @@
           throw Error("请输入有效的 JSON 数组");
         }
         const allow = new Set(
-          "trace span parent env service time route commit operation algorithm tls suite group key version cert pem".split(
+          "trace span parent env service time route commit artifact manifest operation algorithm tls suite group key version cert pem".split(
             " ",
           ),
         );

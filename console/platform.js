@@ -443,6 +443,7 @@ function updateDiff(keep) {
   if (!$("#diff").hidden) loadDiff();
 }
 function tab(diff) {
+  artifactView.close();
   $("#diff").hidden = !diff;
   $("#inventory").hidden = diff;
   $("#changes").classList.toggle("chosen", diff);

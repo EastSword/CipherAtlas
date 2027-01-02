@@ -26,6 +26,8 @@ EVENT = {
     "time",
     "route",
     "commit",
+    "artifact",
+    "manifest",
     "operation",
     "algorithm",
     "tls",
@@ -216,6 +218,11 @@ def ingest(c, org, records):
             alias(doc["version"], 64)
         if item.get("commit"):
             doc["commit"] = clean(item["commit"], 64, r"[0-9a-f]{40}|[0-9a-f]{64}")
+        for key in ("artifact", "manifest"):
+            if item.get(key):
+                doc[key] = clean(item[key], 71).removeprefix("sha256:")
+                if not re.fullmatch(r"[0-9a-f]{64}", doc[key]):
+                    raise ValueError("请填写文件或镜像的完整 SHA-256")
         if item.get("route"):
             doc["route"] = clean(
                 item["route"],

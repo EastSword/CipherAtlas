@@ -61,3 +61,7 @@ print(json.dumps([event], ensure_ascii=False))
 运行观测、台账和任务保存在本机 SQLite。转移项目会移动源码任务并解除服务关联。删除项目会同时删除对应源码迁移任务及其历史。运行片段、证书、密钥记录及其任务留在原组织。密图不会自行轮换密钥、吊销证书或变更部署。
 
 数据结构参考 [OpenTelemetry Trace 模型](https://opentelemetry.io/docs/specs/otel/trace/data-model/)、[Python ssl](https://docs.python.org/3/library/ssl.html) 和 [cryptography X.509](https://cryptography.io/en/latest/x509/reference/)。
+
+## 关联发布制品
+
+0.7 增加可选字段 `artifact` 和 `manifest`，分别标识现场执行文件和平台 manifest 的 SHA-256。[查看关联条件](artifacts.md)。

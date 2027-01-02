@@ -33,3 +33,6 @@ CipherAtlas-diff-*.json
 atlas-events*.json
 otlp*.json
 atlas-example*.json
+
+# Local artifact reports
+CipherAtlas-build-*.json

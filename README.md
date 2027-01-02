@@ -2,6 +2,10 @@
 
 密图在本机扫描 GitHub 和 GitLab 仓库，把密码库调用按项目和 Git 提交整理成清单。选两个版本，就能看到哪些算法的调用变了，点开文件名可以回到对应提交的源码行。
 
+## 0.7　从源码追到制品
+
+项目扫描完成后，打开「制品证据」，导入 CycloneDX 1.7 JSON。附上构建声明，可以查看文件里的符号、算法标识和常量，比较同一提交不同构建的 Cargo features，并核对服务上报的运行记录。两份清单都为空时保留未知。见[制品证据操作指南](docs/artifacts.md)。
+
 ## 第一次使用
 
 新管理员登录后，跟着左侧「入门任务」创建组织、接入仓库、完成扫描、查看清单，再跟随九节功能导览熟悉工作台。没有准备好令牌，可以点「填入公开示例」，用 Werkzeug 3.1.9 扫一次。右上角「功能说明」支持搜索、跳转和继续导览。
@@ -100,3 +104,5 @@ uv run --frozen ruff check console
 ```
 
 密图采用 [MIT 许可](LICENSE)。扫描引擎随项目一同提供，基于 Trail of Bits 的 [Cryptogrep 1.3.0](https://github.com/trailofbits/cryptogrep/tree/bfda43e8a6ec86608f06222ad8d318c7e149a0f5) 修改，保留[上游版权声明和 MIT 许可](cryptogrep/LICENSE)。
+
+制品报告使用独立的 [CycloneDX JSON Schema](console/schema/README.md) 离线校验。保留 Apache-2.0 许可和原始声明。

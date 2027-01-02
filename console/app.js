@@ -59,6 +59,7 @@ async function load(id, keep = false, requested = orgId) {
   orgId = gid;
   options($("#group"), groupOptions());
   $("#group").value = gid;
+  artifactView.sync(run, keep);
   current = run || { id: null, org: gid, state: "完成", ...data };
   rows = run ? data : data.rows;
   window.history.replaceState(null, "", run ? "#run-" + id : "#org-" + gid);
@@ -376,7 +377,11 @@ function render() {
       r.status === "待复核" ? "tag pending" : "tag",
     );
     b.onclick = () => review(r);
-    b.title = r.note || "人工复核";
+    b.title =
+      r.note ||
+      (r.status === "自动确认"
+        ? "仅确认源码规则匹配，不代表制品包含或运行使用"
+        : "人工复核");
     e.append(b);
     b.classList.toggle("auto", r.status === "自动确认");
     const why = el(

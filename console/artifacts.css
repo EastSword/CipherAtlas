@@ -1,0 +1,157 @@
+#artPanel,
+.atStack {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+#artPanel {
+  margin: 20px 0 50px;
+  overflow-wrap: anywhere;
+}
+.atRow {
+  display: flex;
+  gap: 10px;
+  align-items: end;
+  flex-wrap: wrap;
+}
+.atRow label {
+  flex: 1 1 200px;
+  color: var(--muted);
+  font-size: 12px;
+  display: grid;
+  min-width: 0;
+  gap: 6px;
+}
+.atRow input[type="search"] {
+  flex: 2 1 230px;
+}
+.atRow input[type="number"] {
+  width: 80px;
+}
+.atRow small {
+  margin-right: auto;
+  align-self: center;
+}
+.atCard {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  padding: 20px;
+  border-radius: 14px;
+  min-width: 0;
+}
+.atCard h3 {
+  margin: 0 0 12px;
+  font-size: 16px;
+  color: var(--ink);
+}
+.atCard summary {
+  color: var(--accent);
+  cursor: pointer;
+  font-size: 13px;
+}
+.atCard code {
+  display: block;
+  color: var(--text);
+  font: 12px/1.8 var(--mono);
+  margin: 6px 0;
+  white-space: pre-wrap;
+}
+.atCard details {
+  margin-top: 12px;
+}
+.atFlow {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin: 18px 0;
+  gap: 2px;
+  overflow: hidden;
+  border-radius: 10px;
+}
+.atFlow div {
+  padding: 14px 16px;
+  background: var(--raised);
+  border-top: 2px solid var(--blue);
+}
+.atFlow div:nth-child(2) {
+  border-color: #9a83e8;
+}
+.atFlow div:nth-child(3) {
+  border-color: #2fa6ae;
+}
+.atFlow div:last-child {
+  border-color: var(--muted);
+}
+.atFlow b {
+  display: block;
+  font: 600 19px/1.6 var(--mono);
+  color: var(--ink);
+}
+.atWarn,
+.atOK {
+  padding: 9px 14px;
+  color: var(--amber);
+  background: var(--warm);
+  font-size: 13px;
+  border-radius: 8px;
+  margin: 10px 0;
+}
+.atOK {
+  color: var(--good);
+  background: var(--safe);
+}
+.atCard details.atPoint {
+  border-top: 1px solid var(--line);
+  margin: 0;
+}
+.atPoint summary {
+  display: grid;
+  grid-template-columns: 18px 1.4fr 1fr 2fr 38px;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 4px;
+  color: var(--text);
+}
+.atPoint summary::before {
+  content: "＋";
+  color: var(--muted);
+}
+.atPoint[open] summary::before {
+  content: "−";
+}
+.atPoint summary:hover {
+  background: var(--hover);
+}
+.atPoint summary b {
+  color: var(--accent);
+}
+.atPoint summary span:last-of-type {
+  font: 12px var(--mono);
+}
+.atPoint code {
+  padding-left: 28px;
+}
+.atCard > .atRow:last-child {
+  margin-top: 14px;
+}
+@media (max-width: 900px) {
+  .atFlow {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .atPoint summary {
+    grid-template-columns: 16px 1.5fr 1fr 30px;
+  }
+  .atPoint summary span:last-of-type {
+    grid-row: 2;
+    grid-column: 2/-1;
+  }
+  .atCard {
+    padding: 14px;
+  }
+}
+
+.atPoint b small {
+  display: block;
+  font: 11px var(--mono);
+  color: var(--muted);
+}

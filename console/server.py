@@ -16,6 +16,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 import access
+import artifacts
 import compare
 import connections
 import governance
@@ -62,6 +63,7 @@ def init():
 
         jobs.init(c)
         inventory.init(c)
+        artifacts.init(c)
         governance.init(c)
         access.init(c)
     inventory.cleanup(db, ROOT)
@@ -504,6 +506,8 @@ class Handler(BaseHTTPRequestHandler):
             "/explore.js": ("explore.js", "text/javascript"),
             "/explore.css": ("explore.css", "text/css"),
             "/guide.js": ("guide.js", "text/javascript"),
+            "/artifacts.js": ("artifacts.js", "text/javascript"),
+            "/artifacts.css": ("artifacts.css", "text/css"),
             "/guide.css": ("guide.css", "text/css"),
             "/govern.js": ("govern.js", "text/javascript"),
             "/govern.css": ("govern.css", "text/css"),
@@ -555,6 +559,7 @@ class Handler(BaseHTTPRequestHandler):
         action = self.path.removeprefix("/api/")
         if not self.path.startswith("/api/") or action not in {
             *governance.ACTIONS,
+            *artifacts.ACTIONS,
             "guide",
             "trace",
             "setup",
@@ -582,7 +587,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply({}, 404)
         try:
             n = int(self.headers.get("Content-Length", "0"))
-            if not 0 < n < 500000:
+            if not 0 < n < (8 * 1024 * 1024 if action == "artifact-import" else 500000):
                 raise ValueError("请求长度错误")
             x = json.loads(self.rfile.read(n))
             if not isinstance(x, dict):
@@ -600,6 +605,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply({})
             with db() as c:
                 if action not in {
+                    *artifacts.READ,
                     "scan",
                     "batch",
                     "schedule",
@@ -614,6 +620,7 @@ class Handler(BaseHTTPRequestHandler):
                     return self.reply({"error": "请先登录"}, 401)
                 actor = user["name"]
                 if user["role"] != "admin" and action not in {
+                    *artifacts.READ,
                     "password",
                     "logout",
                     "edit",
@@ -637,6 +644,8 @@ class Handler(BaseHTTPRequestHandler):
                         self.cookie = ""
                 elif action == "guide":
                     output = access.update_guide(c, actor, x)
+                elif action in artifacts.ACTIONS:
+                    output = artifacts.handle(c, action, x, actor)
                 elif action in governance.ACTIONS:
                     output = governance.change(c, action, x, actor)
                 elif action == "trace":

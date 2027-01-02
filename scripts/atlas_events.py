@@ -19,6 +19,8 @@ FIELDS = {
     "cipheratlas.key_alias": "key",
     "cipheratlas.key_version": "version",
     "cipheratlas.commit": "commit",
+    "cipheratlas.artifact_sha256": "artifact",
+    "cipheratlas.manifest_sha256": "manifest",
     "cipheratlas.tls_group": "group",
     "cipheratlas.cert_sha256": "cert",
 }

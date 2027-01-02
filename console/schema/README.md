@@ -1,0 +1,1 @@
+Unmodified JSON schemas for offline validation, from [CycloneDX/specification, commit 52dc6af1](https://github.com/CycloneDX/specification/tree/52dc6af1178c975df9b4e880ed34fee682daa7de/schema). Licensed under [Apache-2.0](LICENSE). Original schema notices are retained, including JSF attribution. These files do not change the license of CipherAtlas.
